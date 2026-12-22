@@ -3,6 +3,16 @@ include "lexer.sbpl"
 define TYPE_INT64 1
 define TYPE_CHAR 2
 define TYPE_STRING 3
+define TYPE_STRINGS 4
+
+define OP_ARGC 'C'
+define OP_ARGV 'V'
+define OP_ENVP 'P'
+define READ_PTR 'M'
+define ADD_PTR 'U'
+define SUB_PTR 'S'
+define REVERSE_ADD_PTR 'H'
+define REVERSE_SUB_PTR 'Y'
 
 define OP_FUNC 'f'
 define OP_IN 'n'
@@ -92,6 +102,10 @@ end
 
 func parse_word ptr@Token : char in
     let tok
+
+    if tok "argc" word_is? then OP_ARGC return end
+    if tok "argv" word_is? then OP_ARGV return end
+    if tok "envp" word_is? then OP_ENVP return end
 
     if tok "func" word_is? then OP_FUNC return end
 
@@ -185,6 +199,8 @@ func signature_type ptr@Token : int64 in
 
     if tok "ptr@char" word_is? then TYPE_STRING return end
 
+    if tok "ptr@ptr@char" word_is? then TYPE_STRINGS return end
+
     if tok "any" word_is? then
         tok Token.pos "function signatures cannot use 'any' (use ptr@any or a concrete type)" lexer_error
     end
@@ -205,7 +221,7 @@ func parse_signature ptr@Lexer ptr@Instruction int64 : in
 
     if lexer tok lex ! then lexer Lexer.pos "expected identifier" lexer_error end
 
-    if tok Token.kind ?? TOK_WORD != tok parse_word IDENT != || tok "ptr@char" word_is? || then
+    if tok Token.kind ?? TOK_WORD != tok parse_word IDENT != || tok "ptr@char" word_is? || tok "ptr@ptr@char" word_is? || then
         tok Token.pos "expected identifier" lexer_error
     end
 

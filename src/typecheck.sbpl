@@ -73,8 +73,11 @@ func check_instruction ptr@Instruction int64 ptr@Binding int64 : int64 in
         ins Instruction.value entry Binding.slot ?? !!
         stack entry Binding.kind ?? push_type return
 
-    elif op PUSH_INT = then
+    elif op PUSH_INT = op OP_ARGC = || then
         stack TYPE_INT64 push_type return
+
+    elif op OP_ARGV = op OP_ENVP = || then
+        stack TYPE_STRINGS push_type return
 
     elif op PUSH_CHAR = then
         stack TYPE_CHAR push_type return
@@ -88,11 +91,16 @@ func check_instruction ptr@Instruction int64 ptr@Binding int64 : int64 in
         stack pop_type TYPE_INT64 push_type return
 
     elif op CAST_CHAR = then
-        if depth 0 = stack top_type TYPE_STRING = || then ins "char cast requires int64 on stack" type_error end
+        if depth 0 = stack top_type pointer_type? || then ins "char cast requires int64 on stack" type_error end
 
         stack pop_type TYPE_CHAR push_type return
 
     elif op OP_READ = then
+        if stack top_type TYPE_STRINGS = then
+            ins Instruction.op READ_PTR !!
+            stack pop_type TYPE_STRING push_type return
+        end
+
         if stack top_type TYPE_STRING != then ins "?? requires ptr@T on stack" type_error end
 
         stack pop_type TYPE_CHAR push_type return

@@ -3,14 +3,94 @@ include "typecheck.sbpl"
 
 define __SBPL_SBPL_OVERFLOW__ -9223372036854775808
 
-define STRING_BASE 4294967296
+define MEMORY_BASE 4294967296
 ; Even an empty string takes two source bytes and at most sixteen guest bytes.
 define STRING_SPACE LIMIT 8 *
 
 declare literals ptr@Instruction LIMIT
-declare string_bytes char STRING_SPACE
-declare readable char STRING_SPACE
-var string_used int64
+var memory ptr@char
+var readable ptr@char
+var used int64
+
+var guest_argc int64
+var guest_argv int64
+var guest_envp int64
+
+; Leave at least eight unreadable bytes between allocations, as in GuestMemory.
+func allocation_size int64 : int64 in 15 + -8 & end
+
+func reserve int64 : int64 in
+    let size
+    used ?? let offset
+    readable ?? offset + 1 size memset
+    used offset size allocation_size + !!
+    offset
+end
+
+func store_string string int64 : int64 in
+    let data len
+    len 1 + reserve let offset
+    memory ?? offset + data len 1 + memcpy
+    MEMORY_BASE offset +
+end
+
+func strings_size ptr@ptr@char int64 : int64 in
+    let strings n
+    0 let size
+
+    0 let i
+    while i n < do
+        size strings i + ?? strlen 1 + allocation_size + let size
+        i 1 + let i
+    end
+
+    size
+end
+
+func vector_size int64 : int64 in 1 + 8 * allocation_size end
+
+func store_vector ptr@ptr@char int64 int64 : int64 in
+    let strings n bytes
+    used ?? bytes + let offset
+    memory ?? offset + ptr@int64 let entries
+
+    0 let i
+    while i n < do
+        strings i + ?? let data
+        entries i + data data strlen store_string !!
+        i 1 + let i
+    end
+
+    entries n + 0 !!
+    n 1 + 8 * reserve MEMORY_BASE +
+end
+
+func init_arguments string int64 : in
+    let file first
+    argc first - 1 + let n
+    ; Reuse the slot before the guest arguments for argv[0].
+    argv first + 1 - let args
+    args ?? let saved
+    args file !!
+
+    0 let vars
+    while envp vars + ?? NULL != do vars 1 + let vars end
+
+    args n strings_size let arg_bytes
+    envp vars strings_size let env_bytes
+    arg_bytes n vector_size + env_bytes + vars vector_size + STRING_SPACE + let size
+    memory size malloc ptr@char !!
+    readable size 1 calloc ptr@char !!
+
+    if memory ?? NULL = readable ?? NULL = || then
+        "sbplsbpl: cannot allocate guest memory" eputs 1 exit
+    end
+
+    guest_argc n !!
+    guest_argv args n arg_bytes store_vector !!
+    args saved !!
+    guest_envp envp vars env_bytes store_vector !!
+end
 
 func string_address ptr@Instruction : int64 in
     let ins
@@ -40,25 +120,26 @@ func string_address ptr@Instruction : int64 in
         hash 1 + LIMIT % let hash
     end
 
-    string_used ?? let offset
-    string_bytes offset + data len 1 + memcpy
-    readable offset + 1 len 1 + memset
-    len 16 + -8 & let allocation
-    string_used offset allocation + !!
     literals hash + ins !!
-    ins Instruction.value STRING_BASE offset + !!
+    ins Instruction.value data len store_string !!
     ins Instruction.value ??
 end
 
-func read_character int64 ptr@Instruction : int64 in
+func read_memory int64 ptr@Instruction : int64 in
     let address ins
-    address STRING_BASE - let offset
+    address MEMORY_BASE - let offset
+    ins Instruction.op ?? READ_PTR = let wide
+    if wide then 8 else 1 end let width
 
-    if offset 0 >= offset string_used ?? < && then
-        if readable offset + ?? then string_bytes offset + ?? int64 return end
+    if offset 0 >= offset used ?? width - <= && then
+        if readable ?? offset + ?? int64 readable ?? offset + width + 1 - ?? int64 && then
+            memory ?? offset + let p
+            if wide then p ptr@int64 ?? else p ?? int64 end return
+        end
     end
 
-    ins Instruction.pos "invalid memory access (1 bytes)" runtime_error
+    ins Instruction.pos
+    if wide then "invalid memory access (8 bytes)" else "invalid memory access (1 bytes)" end runtime_error
     0
 end
 
@@ -72,6 +153,10 @@ func binary_op int64 int64 ptr@Instruction : int64 in
 
     if op REVERSE_SUB = then b a - return end
 
+    if op ADD_PTR = then a b 8 * + return end
+    if op SUB_PTR = then a b 8 * - return end
+    if op REVERSE_ADD_PTR = then b a 8 * + return end
+    if op REVERSE_SUB_PTR = then b a 8 * - return end
     if op '*' = then a b * return end
 
     if op '=' = then a b = return end
@@ -192,8 +277,10 @@ func interpret int64 ptr@Instruction ptr@int64 ptr@Binding : in
         code i + let ins
         ins Instruction.op ?? let op
 
+        op OP_ARGC = op OP_ARGV = || op OP_ENVP = || let input
+
         if sp limit = then
-            if op PUSH_INT = op PUSH_CHAR = || op PUSH_STRING = || op IDENT = || op OP_DUP = || op OP_OVER = || then
+            if input op PUSH_INT = || op PUSH_CHAR = || op PUSH_STRING = || op IDENT = || op OP_DUP = || op OP_OVER = || then
                 ins Instruction.pos "data stack capacity exceeded" runtime_error
             end
         end
@@ -235,6 +322,14 @@ func interpret int64 ptr@Instruction ptr@int64 ptr@Binding : in
             sp ins Instruction.value ?? !!
             sp 1 + let sp
 
+        elif input then
+            if op OP_ARGC = then guest_argc
+            elif op OP_ARGV = then guest_argv
+            else guest_envp end let value
+
+            sp value ?? !!
+            sp 1 + let sp
+
         elif op PUSH_STRING = then
             sp ins string_address !!
             sp 1 + let sp
@@ -242,8 +337,8 @@ func interpret int64 ptr@Instruction ptr@int64 ptr@Binding : in
         elif op CAST_CHAR = then
             sp 1 - dup ?? 255 & !!
 
-        elif op OP_READ = then
-            sp 1 - dup ?? ins read_character !!
+        elif op OP_READ = op READ_PTR = || then
+            sp 1 - dup ?? ins read_memory !!
 
         elif op OP_LET = then
             ins Instruction.value ?? let n

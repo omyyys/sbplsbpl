@@ -50,6 +50,8 @@ func type_name int64 : string in
 
     if kind TYPE_STRING = then "ptr@char" return end
 
+    if kind TYPE_STRINGS = then "ptr@ptr@char" return end
+
     "int64"
 end
 
@@ -59,6 +61,8 @@ func type_constructor int64 : string in
     if kind TYPE_CHAR = then "TChar" return end
 
     if kind TYPE_STRING = then "TPtr TChar" return end
+
+    if kind TYPE_STRINGS = then "TPtr (TPtr TChar)" return end
 
     "TInt64"
 end
@@ -113,18 +117,36 @@ func comparison? char : bool in
     "=<>" op strcontains? op OP_NE = || op OP_LE = || op OP_GE = ||
 end
 
+func pointer_type? int64 : bool in
+    dup TYPE_STRING = swap TYPE_STRINGS = ||
+end
+
 func binary_type ptr@Instruction int64 int64 : int64 in
     let ins a b
     ins Instruction.op ?? let op
 
     if op comparison? then
-        if a TYPE_STRING = b TYPE_STRING = = then TYPE_INT64 return end
+        if a pointer_type? b pointer_type? && a b != && then
+            ins "pointer comparison requires same ptr@T types" type_error
+        end
+
+        if a pointer_type? b pointer_type? = then TYPE_INT64 return end
 
     elif a TYPE_INT64 = b TYPE_INT64 = && then
         TYPE_INT64 return
 
     elif op '+' = op '-' = || then
-        if a TYPE_STRING != b TYPE_STRING != && then TYPE_CHAR return end
+        if a pointer_type? b pointer_type? || ! then TYPE_CHAR return end
+
+        if a TYPE_STRINGS = b TYPE_INT64 = && then
+            ins Instruction.op if op '+' = then ADD_PTR else SUB_PTR end !!
+            TYPE_STRINGS return
+        end
+
+        if a TYPE_INT64 = b TYPE_STRINGS = && then
+            ins Instruction.op if op '+' = then REVERSE_ADD_PTR else REVERSE_SUB_PTR end !!
+            TYPE_STRINGS return
+        end
 
         if a TYPE_STRING = b TYPE_INT64 = && then TYPE_STRING return end
 
@@ -134,7 +156,7 @@ func binary_type ptr@Instruction int64 int64 : int64 in
             TYPE_STRING return
         end
 
-        if a TYPE_STRING = b TYPE_STRING = && op '-' = && then TYPE_INT64 return end
+        if a pointer_type? b pointer_type? && op '-' = && then TYPE_INT64 return end
     end
 
     ins Instruction.pos "type error" diagnostic

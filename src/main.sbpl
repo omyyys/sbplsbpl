@@ -35,11 +35,75 @@ func read_source string : int64 in
     size
 end
 
-if argc 2 != then "usage: sbplsbpl FILE" eputs 1 exit end
+var silent bool
+
+func log_msg string string : in
+    let file message
+    if silent ?? then return end
+
+    "sbplsbpl: " prints file prints ": " prints message puts
+end
+
+func parse_options : int64 string in
+    false let interpreting
+    false let run
+    false let unsafe
+    0 let files
+    NULL ptr@char let file
+    argc let first_guest
+    1 let i
+
+    while i first_guest < do
+        argv i + ?? let arg
+
+        if arg "--" streq? then
+            if interpreting ! then "sbplsbpl: guest arguments require --interpret" eputs 1 exit end
+            i 1 + let first_guest
+
+        elif arg "--interpret" streq? then
+            true let interpreting
+
+        elif arg "--run" streq? arg "-r" streq? || then
+            true let run
+
+        elif arg "--unsafe" streq? then
+            true let unsafe
+
+        elif arg "--silent" streq? arg "-s" streq? || then
+            silent true !!
+
+        elif arg ?? '-' != then
+            arg let file
+            files 1 + let files
+
+        elif arg "--no-asm" streq? ! then
+            "sbplsbpl: unknown flag: " eprints arg eputs 1 exit
+        end
+
+        i 1 + let i
+    end
+
+    if interpreting run unsafe || && then
+        "sbplsbpl: --interpret cannot be combined with --run (-r) or --unsafe" eputs 1 exit
+    end
+
+    if files 1 != then "sbplsbpl: expected exactly one input file" eputs 1 exit end
+
+    if interpreting ! then
+        "sbplsbpl: native compilation is not implemented. Use --interpret" eputs 1 exit
+    end
+
+    file first_guest
+end
 
 var lexer Lexer
-argv 1 + ?? let file
+parse_options let file first_guest
 lexer file source file read_source init_lexer
 lexer program parse let count
+
+file "checking types" log_msg
 count program branches bindings typecheck
+
+file "running in interpreter mode" log_msg
+file first_guest init_arguments
 count program stack bindings interpret

@@ -1,3 +1,4 @@
+include "malloc.sbpl"
 include "typecheck.sbpl"
 
 define __SBPL_SBPL_OVERFLOW__ -9223372036854775808
@@ -110,25 +111,107 @@ func binary_op int64 int64 ptr@Instruction : int64 in
     if op '/' = then a b / else a b % end
 end
 
-func binding_slot ptr@Binding int64 : ptr@Binding in
-    let bindings slot
+define CALL_DEPTH 1024
+
+struct Value in
+    initialized bool
+    value int64
+end
+
+struct Frame in
+    caller int64
+    locals ptr@Value
+end
+
+declare frames Frame CALL_DEPTH 1 +
+declare globals Value LIMIT
+
+func binding_slot ptr@Binding int64 ptr@Frame : ptr@Value in
+    let bindings slot frame
 
     while bindings slot + Binding.slot ?? slot != do
         bindings slot + Binding.slot ?? let slot
     end
 
-    bindings slot +
+    bindings slot + Binding.local ?? let local
+
+    if local then frame Frame.locals ?? local 1 - + return end
+
+    globals slot +
+end
+
+func load_binding ptr@Binding ptr@Instruction ptr@Frame : int64 in
+    let bindings ins frame
+    bindings ins Instruction.value ?? frame binding_slot let entry
+
+    if entry Value.initialized ?? then entry Value.value ?? return end
+
+    if frame frames != then
+        bindings global_names ?? ins lookup let global
+
+        if global then
+            bindings global frame binding_slot let fallback
+
+            if fallback Value.initialized ?? then fallback Value.value ?? return end
+
+            0 return
+        end
+    end
+
+    ins "runtime error" "unknown identifier or function: " identifier_error
+    0
+end
+
+func enter_call ptr@Frame ptr@Function int64 ptr@Instruction : ptr@Frame in
+    let frame fn caller ins
+
+    if frame frames CALL_DEPTH + = then ins Instruction.pos "call depth limit exceeded" runtime_error end
+
+    frame 1 + let frame
+    frame Frame.caller caller !!
+    frame Frame.locals NULL ptr@Value !!
+
+    if fn Function.locals ?? then
+        fn Function.locals ?? sizeof@Value calloc ptr@Value let locals
+
+        if locals NULL = then ins Instruction.pos "cannot allocate local bindings" runtime_error end
+
+        frame Frame.locals locals !!
+    end
+
+    frame
 end
 
 func interpret int64 ptr@Instruction ptr@int64 ptr@Binding : in
     let count code sp bindings
+    sp LIMIT + let limit
+    frames let frame
     0 let i
 
     while i count < do
         code i + let ins
         ins Instruction.op ?? let op
 
-        if op OP_THEN = op OP_DO = || then
+        if sp limit = then
+            if op PUSH_INT = op PUSH_CHAR = || op PUSH_STRING = || op IDENT = || op OP_DUP = || op OP_OVER = || then
+                ins Instruction.pos "data stack capacity exceeded" runtime_error
+            end
+        end
+
+        if op OP_FUNC = then
+            functions ins Instruction.value ?? + Function.finish ?? let i
+
+        elif op OP_CALL = then
+            functions ins Instruction.value ?? + let fn
+            frame fn i ins enter_call let frame
+            fn Function.start ?? let i
+
+        elif op OP_RETURN = then
+            frame Frame.caller ?? let i
+            frame Frame.locals ?? free
+            frame 1 - let frame
+
+        elif op OP_THEN = op OP_DO = || then
             sp 1 - let sp
 
             if sp ?? 0 = then ins Instruction.value ?? let i end
@@ -139,7 +222,7 @@ func interpret int64 ptr@Instruction ptr@int64 ptr@Binding : in
 
             while head i > do
                 if bindings head + Binding.slot ?? i > then
-                    bindings head binding_slot Binding.initialized false !!
+                    bindings head frame binding_slot Value.initialized false !!
                 end
 
                 bindings head + Binding.previous ?? let head
@@ -167,21 +250,15 @@ func interpret int64 ptr@Instruction ptr@int64 ptr@Binding : in
             i n + let i
 
             while n do
-                bindings ins n + Instruction.value ?? binding_slot let entry
+                bindings ins n + Instruction.value ?? frame binding_slot let entry
                 sp 1 - let sp
-                entry Binding.value sp ?? !!
-                entry Binding.initialized true !!
+                entry Value.value sp ?? !!
+                entry Value.initialized true !!
                 n 1 - let n
             end
 
         elif op IDENT = then
-            bindings ins Instruction.value ?? binding_slot let entry
-
-            if entry Binding.initialized ?? ! then
-                ins "runtime error" "unknown identifier or function: " identifier_error
-            end
-
-            sp entry Binding.value ?? !!
+            sp bindings ins frame load_binding !!
             sp 1 + let sp
 
         elif op stack_inputs then

@@ -1,0 +1,5 @@
+func consume int64 char : in
+    drop drop
+end
+
+'a' 2 consume

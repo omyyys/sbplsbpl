@@ -1,0 +1,40 @@
+77 "hello" 1 character_at int64 print print print
+
+func character_at ptr@char int64 : char int64 in
+    let text index
+    index text index + ??
+end
+
+func read_x : int64 in
+    x
+end
+
+func shadow int64 : int64 in
+    let x
+    x 1 + let x
+    read_x x +
+end
+
+func choose int64 : int64 in
+    if then
+        5 let x
+
+    else
+        0 drop
+    end
+
+    x
+end
+
+read_x print
+42 let x
+3 shadow print
+1 choose print
+0 choose print
+read_x print
+
+func show : in
+    "!" ?? int64 print
+end
+
+show

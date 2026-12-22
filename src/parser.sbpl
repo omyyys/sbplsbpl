@@ -1,5 +1,13 @@
 include "lexer.sbpl"
 
+define TYPE_INT64 1
+define TYPE_CHAR 2
+define TYPE_STRING 3
+
+define OP_FUNC 'f'
+define OP_IN 'n'
+define OP_RETURN 'q'
+define OP_CALL 'k'
 define PUSH_INT 'i'
 define PUSH_CHAR 'c'
 define PUSH_STRING 't'
@@ -85,6 +93,12 @@ end
 func parse_word ptr@Token : char in
     let tok
 
+    if tok "func" word_is? then OP_FUNC return end
+
+    if tok "in" word_is? then OP_IN return end
+
+    if tok "return" word_is? then OP_RETURN return end
+
     if tok "char" word_is? then CAST_CHAR return end
 
     if tok "int64" word_is? then CAST_INT return end
@@ -120,16 +134,143 @@ func parse_word ptr@Token : char in
     IDENT
 end
 
+func write_name ptr@Instruction : in
+    let ins
+    STDERR ins Instruction.word ?? ins Instruction.length ?? sys_write drop
+end
+
 func identifier_error ptr@Instruction string string : in
     let ins kind message
     ins Instruction.pos kind diagnostic message eprints
-    STDERR ins Instruction.word ?? ins Instruction.length ?? sys_write drop
+    ins write_name
     "" eputs 1 exit
 end
 
 func parse_error ptr@Instruction string : in
     let ins message
     ins Instruction.pos "error" diagnostic message eputs 1 exit
+end
+
+struct Function in
+    declaration ptr@Instruction
+    start int64
+    finish int64
+    inputs ptr@int64
+    arity int64
+    outputs ptr@int64
+    results int64
+    locals int64
+end
+
+declare functions Function LIMIT
+var function_count int64
+declare signature_types int64 LIMIT
+var signature_size int64
+
+func same_word? ptr@Instruction ptr@Instruction : bool in
+    let a b
+    a Instruction.length ?? let len
+
+    if len b Instruction.length ?? != then false return end
+
+    a Instruction.word ?? b Instruction.word ?? len memeq?
+end
+
+func signature_type ptr@Token : int64 in
+    let tok
+
+    if tok "int64" word_is? then TYPE_INT64 return end
+
+    if tok "char" word_is? then TYPE_CHAR return end
+
+    if tok "ptr@char" word_is? then TYPE_STRING return end
+
+    if tok "any" word_is? then
+        tok Token.pos "function signatures cannot use 'any' (use ptr@any or a concrete type)" lexer_error
+    end
+
+    tok Token.pos "error" diagnostic "unknown type: " eprints
+    STDERR tok Token.start ?? tok Token.length ?? sys_write drop
+    "" eputs 1 exit
+    0
+end
+
+func parse_signature ptr@Lexer ptr@Instruction int64 : in
+    let lexer ins start
+    var tok Token
+
+    lexer skip_inline
+
+    if lexer current '\n' = then lexer Lexer.pos "expected identifier" lexer_error end
+
+    if lexer tok lex ! then lexer Lexer.pos "expected identifier" lexer_error end
+
+    if tok Token.kind ?? TOK_WORD != tok parse_word IDENT != || tok "ptr@char" word_is? || then
+        tok Token.pos "expected identifier" lexer_error
+    end
+
+    ins Instruction.word tok Token.start ?? !!
+    ins Instruction.length tok Token.length ?? !!
+    function_count dup ?? 1 + !!
+    ins Instruction.value function_count ?? !!
+    functions function_count ?? + let fn
+    fn Function.declaration ins !!
+    fn Function.start start !!
+    fn Function.inputs signature_types signature_size ?? + !!
+    false let outputs
+
+    while true do
+        lexer skip_inline
+        lexer current '\n' = let newline
+
+        if newline then
+            if outputs ! then lexer Lexer.pos "expected TokColon but got TokEOL" lexer_error end
+
+            lexer advance lexer skip_inline
+
+            if lexer current '\n' = then lexer Lexer.pos "expected TokIn but got TokEOL" lexer_error end
+        end
+
+        if lexer tok lex ! then
+            if outputs then lexer Lexer.pos "expected TokIn but got TokEOF" lexer_error end
+
+            lexer Lexer.pos "expected TokColon but got TokEOF" lexer_error
+        end
+
+        if tok Token.kind ?? TOK_OP = tok Token.op ?? ':' = && then
+            if outputs then tok Token.pos "expected TokIn but got TokColon" lexer_error end
+
+            true let outputs
+            fn Function.outputs signature_types signature_size ?? + !!
+
+        elif tok Token.kind ?? TOK_WORD = tok "in" word_is? && then
+            if outputs ! then tok Token.pos "expected TokColon but got TokIn" lexer_error end
+
+            return
+
+        elif tok Token.kind ?? TOK_WORD = tok "end" word_is? && then
+            if outputs then tok Token.pos "expected TokIn but got TokEnd" lexer_error end
+
+            tok Token.pos "expected TokColon but got TokEnd" lexer_error
+
+        else
+            if tok Token.kind ?? TOK_INT = then
+                tok Token.pos "error" diagnostic
+
+                if outputs then "expected TokIn" else "expected TokColon" end eprints
+                " but got TokIntLit " eprints tok Token.start ?? stoi eprint_int "" eputs 1 exit
+            end
+
+            if newline then tok Token.pos "expected in" lexer_error end
+
+            if tok Token.kind ?? TOK_WORD != then tok Token.pos "expected type" lexer_error end
+
+            signature_types signature_size ?? + tok signature_type !!
+            signature_size dup ?? 1 + !!
+
+            if outputs then fn Function.results else fn Function.arity end dup ?? 1 + !!
+        end
+    end
 end
 
 ; Unclosed keywords link backwards until end replaces the links with jump targets
@@ -176,6 +317,8 @@ func link_branch ptr@Instruction int64 int64 : int64 in
 
                 opening "expected then on the same line" parse_error
             end
+
+            if op OP_RETURN = then ins "unexpected token in expression: TokReturn" parse_error end
 
             if op OP_LET = then ins "unexpected token in expression: TokLet" parse_error end
 
@@ -227,6 +370,7 @@ func parse ptr@Lexer ptr@Instruction : int64 in
     0 let count
     -1 let top
     -1 let binding
+    0 let active
 
     while lexer tok lex do
         code count + let ins
@@ -275,7 +419,29 @@ func parse ptr@Lexer ptr@Instruction : int64 in
             ins Instruction.value 0 !!
         end
 
-        code count top link_branch let top
+        ins Instruction.op ?? let op
+
+        if op OP_FUNC = then
+            if active top 0 >= || then ins "unexpected token in expression: TokFunc" parse_error end
+
+            lexer ins count parse_signature
+            function_count ?? let active
+
+        elif op OP_IN = then
+            ins "unexpected token in expression: TokIn" parse_error
+
+        elif op ':' = then
+            ins "unexpected token in expression: TokColon" parse_error
+
+        elif op OP_END = top 0 < && active 0 != && then
+            functions active + Function.finish count !!
+            ins Instruction.op OP_RETURN !!
+            0 let active
+
+        else
+            code count top link_branch let top
+        end
+
         count 1 + let count
     end
 
@@ -289,6 +455,8 @@ func parse ptr@Lexer ptr@Instruction : int64 in
 
         opening "expected end" parse_error
     end
+
+    if active then lexer Lexer.pos "unexpected token in expression: TokEOF" lexer_error end
 
     count
 end

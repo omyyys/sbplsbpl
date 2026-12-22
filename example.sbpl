@@ -1,2 +1,5 @@
-2 2 + print
--5 -3 * print
+func square int64 : int64 in
+    dup *
+end
+
+5 square print

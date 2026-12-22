@@ -1,0 +1,8 @@
+func choose int64 : int64 in
+    if then
+        "bad" return
+
+    else
+        1
+    end
+end

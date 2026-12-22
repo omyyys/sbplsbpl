@@ -1,0 +1,30 @@
+func factorial int64 : int64 in
+    let n
+
+    if n 2 < then
+        1 return
+    end
+
+    n 1 - factorial n *
+end
+
+func even? int64 : int64 in
+    if dup 0 = then
+        drop 1 return
+    end
+
+    1 - odd?
+end
+
+func odd? int64 : int64 in
+    if dup 0 = then
+        drop 0 return
+    end
+
+    1 - even?
+end
+
+88 6 factorial print print
+0 factorial print
+20 even? print
+21 even? print

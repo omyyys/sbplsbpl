@@ -1,0 +1,37 @@
+func positive? int64 : int64 in
+    0 >
+end
+
+func find int64 : int64 in
+    let n
+
+    while n positive? do
+        if n 4 = then
+            40 return
+
+        elif n 2 = then
+            20 return
+        end
+
+        n 1 - let n
+    end
+
+    0
+end
+
+func classify int64 : int64 in
+    if positive? then
+        1 return
+
+    else
+        -1 return
+    end
+
+    unreachable
+end
+
+5 find print
+3 find print
+1 find print
+-1 classify print
+1 classify print

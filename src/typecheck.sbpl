@@ -10,7 +10,7 @@ func underflow ptr@Instruction int64 int64 : in
         " values but stack only has " eprints depth eprint_int " elements" eputs
 
     elif op stack_inputs then
-        STDERR ins Instruction.word ?? ins Instruction.length ?? sys_write drop
+        ins write_name
         " requires at least " eprints needed eprint_int
 
         if needed 1 = then " element on stack" else " elements on stack" end eputs
@@ -21,7 +21,7 @@ func underflow ptr@Instruction int64 int64 : in
 
     elif op comparison? then
         "comparison operator " eprints
-        STDERR ins Instruction.word ?? ins Instruction.length ?? sys_write drop
+        ins write_name
         " requires at least 2 elements on stack" eputs
 
     else
@@ -38,8 +38,7 @@ struct Binding in
     previous int64
     slot int64
     kind int64
-    initialized bool
-    value int64
+    local int64
 end
 
 func lookup ptr@Binding int64 ptr@Instruction : int64 in
@@ -47,19 +46,16 @@ func lookup ptr@Binding int64 ptr@Instruction : int64 in
 
     while head do
         bindings head + let entry
-        entry Binding.name ?? let name
 
-        if name Instruction.length ?? word Instruction.length ?? = then
-            if name Instruction.word ?? word Instruction.word ?? name Instruction.length ?? memeq? then
-                head return
-            end
-        end
+        if entry Binding.name ?? word same_word? then head return end
 
         entry Binding.previous ?? let head
     end
 
     0
 end
+
+var global_names int64
 
 func check_instruction ptr@Instruction int64 ptr@Binding int64 : int64 in
     let ins stack bindings head
@@ -69,9 +65,9 @@ func check_instruction ptr@Instruction int64 ptr@Binding int64 : int64 in
     if op IDENT = then
         bindings head ins lookup let slot
 
-        if slot 0 = then
-            ins "type error" "undefined symbol or function: " identifier_error
-        end
+        if slot 0 = then bindings global_names ?? ins lookup let slot end
+
+        if slot 0 = then ins stack check_call return end
 
         bindings slot + let entry
         ins Instruction.value entry Binding.slot ?? !!
@@ -128,8 +124,8 @@ func check_instruction ptr@Instruction int64 ptr@Binding int64 : int64 in
     rest TYPE_INT64 push_type
 end
 
-func bind_names ptr@Binding int64 ptr@Instruction int64 int64 : int64 int64 in
-    let bindings head code i stack
+func bind_names ptr@Binding int64 ptr@Instruction int64 int64 ptr@Function : int64 int64 in
+    let bindings head code i stack fn
     code i + Instruction.value ?? let n
 
     while n do
@@ -140,6 +136,12 @@ func bind_names ptr@Binding int64 ptr@Instruction int64 int64 : int64 int64 in
         if previous then bindings previous + Binding.slot ?? let slot end
 
         bindings i n + + let entry
+
+        if previous 0 = fn functions != && then
+            fn Function.locals dup ?? 1 + !!
+            entry Binding.local fn Function.locals ?? !!
+        end
+
         entry Binding.name name !!
         entry Binding.previous head !!
         entry Binding.slot slot !!
@@ -159,6 +161,7 @@ struct Branch in
     after int64
     outer int64
     then_names int64
+    boundary int64
 end
 
 func check_stack ptr@Branch int64 string : in
@@ -174,13 +177,29 @@ func check_stack ptr@Branch int64 string : in
     end
 end
 
-func check_branch ptr@Branch int64 : in
-    let branch stack
+define RETURNED -1
+define NO_ELSE -2
+
+func finish_branch ptr@Branch int64 ptr@Binding int64 : int64 int64 in
+    let branch stack bindings head
     branch Branch.after ?? let after
+    branch Branch.outer ?? let outer
     branch Branch.opening ?? let opening
 
-    if after -1 = then
-        branch stack "if without else must not change stack" check_stack
+    if opening Instruction.op ?? OP_IF = then
+        opening Instruction.value branch Branch.then_names ?? !!
+    end
+
+    if after NO_ELSE = then
+        if stack RETURNED != then branch stack "if without else must not change stack" check_stack end
+
+        outer branch Branch.before ?? return
+
+    elif after RETURNED = then
+        head stack return
+
+    elif stack RETURNED = then
+        branch Branch.then_names ?? after return
 
     elif after stack same_types? ! then
         opening Instruction.pos "type error" diagnostic
@@ -189,19 +208,6 @@ func check_branch ptr@Branch int64 : in
         "  else: " eprints stack print_types
         1 exit
     end
-end
-
-func finish_branch ptr@Branch int64 ptr@Binding int64 : int64 in
-    let branch stack bindings head
-    branch stack check_branch
-    branch Branch.outer ?? let outer
-    branch Branch.opening ?? let opening
-
-    if opening Instruction.op ?? OP_IF = then
-        opening Instruction.value branch Branch.then_names ?? !!
-    end
-
-    if branch Branch.after ?? -1 = then outer return end
 
     ; The then branch determines visible names. Both paths write to the same slots.
     while head outer != do
@@ -216,22 +222,33 @@ func finish_branch ptr@Branch int64 ptr@Binding int64 : int64 in
         entry Binding.previous ?? let head
     end
 
-    branch Branch.then_names ??
+    branch Branch.then_names ?? stack
 end
 
-func typecheck int64 ptr@Instruction ptr@Branch ptr@Binding : in
-    let count code branches bindings
+func check_body int64 ptr@Instruction ptr@Branch ptr@Binding ptr@Function : int64 in
+    let count code branches bindings fn
     0 let head
     0 let stack
     branches let branch
     0 let i
 
+    if fn functions != then
+        while i fn Function.arity ?? < do
+            stack fn Function.inputs ?? i + ?? push_type let stack
+            i 1 + let i
+        end
+
+        fn Function.start ?? 1 + let i
+        fn Function.finish ?? let count
+    end
+
     while i count < do
-        stack type_depth let depth
         code i + let ins
         ins Instruction.op ?? let op
 
         if op OP_ELIF = op OP_ELSE = || then
+            branch Branch.boundary ins Instruction.value ?? !!
+
             ; An empty else is equivalent to no else.
             if ins Instruction.value ?? i 1 + != then
                 branch Branch.then_names head !!
@@ -241,16 +258,25 @@ func typecheck int64 ptr@Instruction ptr@Branch ptr@Binding : in
             end
         end
 
-        if op starts_condition? then
+        if op OP_FUNC = then
+            functions ins Instruction.value ?? + Function.finish ?? let i
+
+        elif op OP_RETURN = then
+            if fn functions = then ins "return outside of function" type_error end
+
+            fn ins stack check_output
+            RETURNED let stack
+
+        elif op starts_condition? then
             branch 1 + let branch
             branch Branch.outer head !!
             branch Branch.then_names 0 !!
             branch Branch.opening ins !!
             branch Branch.before stack !!
-            branch Branch.after -1 !!
+            branch Branch.after NO_ELSE !!
 
         elif op OP_THEN = op OP_DO = || then
-            if depth 0 = then
+            if stack 0 = then
                 branch Branch.opening ?? Instruction.pos "type error" diagnostic
 
                 if op OP_DO = then "while" else "if" end eprints
@@ -258,6 +284,7 @@ func typecheck int64 ptr@Instruction ptr@Branch ptr@Binding : in
             end
 
             stack pop_type let stack
+            branch Branch.boundary ins Instruction.value ?? !!
 
             if op OP_DO = then
                 branch stack "while condition changes stack after consuming flag" check_stack
@@ -267,16 +294,18 @@ func typecheck int64 ptr@Instruction ptr@Branch ptr@Binding : in
             end
 
         elif op OP_LOOP = then
-            branch stack "while loop body changes stack" check_stack
+            if stack RETURNED != then branch stack "while loop body changes stack" check_stack end
+
+            branch Branch.before ?? let stack
             branch Branch.outer ?? let head
             branch 1 - let branch
 
         elif op OP_END = then
-            branch stack bindings head finish_branch let head
+            branch stack bindings head finish_branch let head stack
 
             while branch Branch.opening ?? Instruction.op ?? OP_ELIF = do
                 branch 1 - let branch
-                branch stack bindings head finish_branch let head
+                branch stack bindings head finish_branch let head stack
             end
 
             branch 1 - let branch
@@ -284,15 +313,37 @@ func typecheck int64 ptr@Instruction ptr@Branch ptr@Binding : in
         elif op OP_LET = then
             ins Instruction.value ?? let n
 
-            if depth n < then ins n depth underflow end
+            if stack type_depth n < then ins n stack type_depth underflow end
 
-            bindings head code i stack bind_names let head stack
+            bindings head code i stack fn bind_names let head stack
             i n + let i
 
         elif op OP_ELSE != then
             ins stack bindings head check_instruction let stack
         end
 
+        if stack RETURNED = then
+            if branch branches = then head return end
+
+            branch Branch.boundary ?? let i
+
+        else
+            i 1 + let i
+        end
+    end
+
+    if fn functions != then fn fn Function.declaration ?? stack check_output end
+
+    head
+end
+
+func typecheck int64 ptr@Instruction ptr@Branch ptr@Binding : in
+    let count code branches bindings
+    global_names count code branches bindings functions check_body !!
+    1 let i
+
+    while i function_count ?? <= do
+        count code branches bindings functions i + check_body drop
         i 1 + let i
     end
 end

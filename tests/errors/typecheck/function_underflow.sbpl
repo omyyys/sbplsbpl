@@ -1,0 +1,5 @@
+func add int64 int64 : int64 in
+    +
+end
+
+3 add

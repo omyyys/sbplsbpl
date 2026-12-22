@@ -1,12 +1,12 @@
+define LIMIT 65536
+
 include "stdio.sbpl"
 include "typecheck.sbpl"
 include "interpreter.sbpl"
 
 ; At most one instruction per source byte.
-define LIMIT 65536
 declare source char LIMIT 1 +
 declare program Instruction LIMIT
-declare types int64 LIMIT
 declare branches Branch LIMIT
 declare bindings Binding LIMIT
 declare stack int64 LIMIT
@@ -41,5 +41,5 @@ var lexer Lexer
 argv 1 + ?? let file
 lexer file source file read_source init_lexer
 lexer program parse let count
-count program types branches bindings typecheck
+count program branches bindings typecheck
 count program stack bindings interpret

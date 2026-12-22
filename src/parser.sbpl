@@ -1,6 +1,11 @@
 include "lexer.sbpl"
 
 define PUSH_INT 'i'
+define PUSH_CHAR 'c'
+define PUSH_STRING 't'
+define CAST_INT 'u'
+define CAST_CHAR 'a'
+define REVERSE_SUB 'v'
 define PRINT_INT 'p'
 define OP_DUP 'd'
 define OP_DROP 'D'
@@ -79,6 +84,10 @@ end
 
 func parse_word ptr@Token : char in
     let tok
+
+    if tok "char" word_is? then CAST_CHAR return end
+
+    if tok "int64" word_is? then CAST_INT return end
 
     if tok "let" word_is? then OP_LET return end
 
@@ -227,6 +236,16 @@ func parse ptr@Lexer ptr@Instruction : int64 in
         if tok Token.kind ?? TOK_INT = then
             ins Instruction.op PUSH_INT !!
             ins Instruction.value start stoi !!
+
+        elif tok Token.kind ?? TOK_CHAR = then
+            ins Instruction.op PUSH_CHAR !!
+            ins Instruction.value tok Token.op ?? int64 !!
+
+        elif tok Token.kind ?? TOK_STRING = then
+            ins Instruction.op PUSH_STRING !!
+            ins Instruction.word start !!
+            ins Instruction.length tok Token.length ?? !!
+            ins Instruction.value 0 !!
 
         else
             if tok Token.kind ?? TOK_OP = then

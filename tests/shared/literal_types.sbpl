@@ -1,0 +1,25 @@
+'!' 12 "ok" reach let n word mark
+n print
+word ?? int64 print
+mark int64 print
+
+if 0 then
+    "first" let choice
+
+else
+    "second" let choice
+end
+
+choice ?? let choice
+choice 1 + int64 print
+
+"before" let message
+
+if 0 then
+    "after" let message
+
+else
+    message ?? int64 print
+end
+
+message ?? int64 print

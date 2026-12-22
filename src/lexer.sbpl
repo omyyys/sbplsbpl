@@ -9,6 +9,10 @@ end
 define TOK_INT 1
 define TOK_WORD 2
 define TOK_OP 3
+define TOK_CHAR 4
+define TOK_STRING 5
+
+define OP_READ 'R'
 
 define OP_NE 'N'
 define OP_LE 'L'
@@ -99,6 +103,168 @@ func skip_space ptr@Lexer : in
     end
 end
 
+func literal_error ptr@Position string : in
+    let pos message
+    pos "error" diagnostic message eputs 1 exit
+end
+
+func hex_digit char : int64 in
+    let c
+
+    if c isdigit? then c int64 48 - return end
+
+    if c 'A' >= c 'F' <= && then c int64 55 - return end
+
+    if c 'a' >= c 'f' <= && then c int64 87 - return end
+
+    -1
+end
+
+func codepoint_end string string : string in
+    let start limit
+    start let p
+
+    if p limit < then
+        p 1 + let p
+
+        while p limit < p ?? int64 192 & 128 = && do
+            p 1 + let p
+        end
+    end
+
+    p
+end
+
+func escape_byte ptr@Lexer char : char in
+    let lexer quote
+    lexer Lexer.cursor ?? 1 + let p
+    lexer Lexer.limit ?? let limit
+
+    if p limit = then lexer Lexer.pos "incomplete escape sequence at end of string" literal_error end
+
+    p ?? let c
+
+    if c 'x' = quote '"' = && then
+        p 1 + limit codepoint_end let second
+        second limit codepoint_end let finish
+
+        if second limit = then
+            lexer Lexer.pos "incomplete hex escape sequence in string literal (expected \\xHH)" literal_error
+        end
+
+        p 1 + ?? hex_digit let high
+        second ?? hex_digit let low
+
+        if high 0 < low 0 < || then
+            lexer Lexer.pos "error" diagnostic
+            "invalid hex escape sequence '\\x" eprints
+            STDERR p 1 + finish p - 1 - sys_write drop
+            "' in string literal (expected two hex digits)" eputs 1 exit
+        end
+
+        lexer advance lexer advance lexer advance lexer advance
+        high 16 * low + char return
+    end
+
+    if c 'n' = then '\n'
+
+    elif c 't' = then '\t'
+
+    elif c 'r' = then '\r'
+
+    elif c '0' = then '\0'
+
+    elif c '\\' = c quote = || then c
+
+    else
+        lexer Lexer.pos "error" diagnostic
+        "invalid escape sequence '\\" eprints
+        STDERR p p limit codepoint_end p - sys_write drop
+
+        if quote '"' = then "' in string literal" else "' in character literal" end eputs
+        1 exit
+        '\0'
+    end
+
+    lexer advance lexer advance
+end
+
+func lex_character ptr@Lexer ptr@Token : in
+    let lexer tok
+    lexer advance
+    lexer Lexer.cursor ?? let p
+    lexer Lexer.limit ?? let limit
+    p limit codepoint_end let next
+
+    if next limit = then
+        tok Token.pos "unterminated character literal (missing closing ''')" literal_error
+    end
+
+    if p ?? '\\' = then
+        tok Token.op lexer '\'' escape_byte !!
+
+        if lexer Lexer.cursor ?? limit = then
+            tok Token.pos "unterminated character literal (missing closing ''')" literal_error
+
+        elif lexer current '\'' != then
+            lexer Lexer.pos "expected closing ''' after character escape sequence" literal_error
+        end
+
+    else
+        if next ?? '\'' != then
+            lexer Lexer.pos "error" diagnostic
+            "character literal must contain exactly one character (found '" eprints
+            STDERR p next p - sys_write drop
+            "' followed by '" eprints
+            STDERR next next limit codepoint_end next - sys_write drop
+            "')" eputs 1 exit
+        end
+
+        p ?? int64 let value
+        lexer advance
+
+        while lexer Lexer.cursor ?? next < do
+            value 6 << lexer current int64 63 & | let value
+            lexer advance
+        end
+
+        tok Token.op value char !!
+    end
+
+    lexer advance
+    tok Token.kind TOK_CHAR !!
+end
+
+func lex_string ptr@Lexer ptr@Token : in
+    let lexer tok
+    ; Decoded bytes always fit behind the cursor, including the terminator.
+    tok Token.start ?? let out
+    lexer advance
+
+    while lexer current '"' != do
+        if lexer Lexer.cursor ?? lexer Lexer.limit ?? = then
+            tok Token.pos "unterminated string literal (missing closing '\"')" literal_error
+
+        elif lexer current '\n' = then
+            lexer Lexer.pos "unterminated string literal (newline in string)" literal_error
+
+        elif lexer current '\\' = then
+            out lexer '"' escape_byte !!
+
+        else
+            out lexer current !!
+            lexer advance
+        end
+
+        out 1 + let out
+    end
+
+    lexer advance
+    out '\0' !!
+    tok Token.kind TOK_STRING !!
+    tok Token.length out tok Token.start ?? - !!
+end
+
 ; The source has a trailing zero, only the byte at limit is EOF
 func lex ptr@Lexer ptr@Token : bool in
     let lexer tok
@@ -111,7 +277,19 @@ func lex ptr@Lexer ptr@Token : bool in
     tok Token.pos lexer Lexer.pos sizeof@Position memcpy
     start ?? let c
 
-    if c isdigit? c '-' = start 1 + ?? isdigit? && || then
+    if c '"' = then
+        lexer tok lex_string
+        true return
+
+    elif c '\'' = then
+        lexer tok lex_character
+
+    elif c '?' = start 1 + ?? '?' = && then
+        tok Token.kind TOK_OP !!
+        tok Token.op OP_READ !!
+        lexer advance lexer advance
+
+    elif c isdigit? c '-' = start 1 + ?? isdigit? && || then
         tok Token.kind TOK_INT !!
 
         if c '-' = then lexer advance end

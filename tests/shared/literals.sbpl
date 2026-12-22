@@ -1,0 +1,31 @@
+'A' int64 print
+'\'' int64 print
+'\\' int64 print
+'\n' '\t' - int64 print
+'\r' 13 = print
+'\0' 0 = print
+'🌍' int64 print
+-1 char int64 print
+
+"é; \"\\\0\xFf" let text
+text ?? int64 print
+text 1 + ?? int64 print
+text 4 + ?? '"' = print
+text 5 + ?? '\\' = print
+text 6 + ?? int64 print
+text 7 + ?? int64 print
+text 8 + ?? int64 print
+
+"" ?? int64 print
+"A\0B" "A\0C" != print
+"é" "\xC3\xa9" = print
+text 3 + text - print
+
+0 "abc" let total p
+
+while p ?? do
+    total p ?? int64 + let total
+    p 1 + let p
+end
+
+total print

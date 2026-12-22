@@ -2,6 +2,65 @@ include "typecheck.sbpl"
 
 define __SBPL_SBPL_OVERFLOW__ -9223372036854775808
 
+define STRING_BASE 4294967296
+; Even an empty string takes two source bytes and at most sixteen guest bytes.
+define STRING_SPACE LIMIT 8 *
+
+declare literals ptr@Instruction LIMIT
+declare string_bytes char STRING_SPACE
+declare readable char STRING_SPACE
+var string_used int64
+
+func string_address ptr@Instruction : int64 in
+    let ins
+
+    if ins Instruction.value ?? then ins Instruction.value ?? return end
+
+    ins Instruction.word ?? let data
+    ins Instruction.length ?? let len
+    0 let hash
+    0 let i
+
+    while i len < do
+        hash 31 * data i + ?? int64 + LIMIT % let hash
+        i 1 + let i
+    end
+
+    while literals hash + ?? NULL ptr@Instruction != do
+        literals hash + ?? let other
+
+        if other Instruction.length ?? len = then
+            if data other Instruction.word ?? len memeq? then
+                ins Instruction.value other Instruction.value ?? !!
+                ins Instruction.value ?? return
+            end
+        end
+
+        hash 1 + LIMIT % let hash
+    end
+
+    string_used ?? let offset
+    string_bytes offset + data len 1 + memcpy
+    readable offset + 1 len 1 + memset
+    len 16 + -8 & let allocation
+    string_used offset allocation + !!
+    literals hash + ins !!
+    ins Instruction.value STRING_BASE offset + !!
+    ins Instruction.value ??
+end
+
+func read_character int64 ptr@Instruction : int64 in
+    let address ins
+    address STRING_BASE - let offset
+
+    if offset 0 >= offset string_used ?? < && then
+        if readable offset + ?? then string_bytes offset + ?? int64 return end
+    end
+
+    ins Instruction.pos "invalid memory access (1 bytes)" runtime_error
+    0
+end
+
 func binary_op int64 int64 ptr@Instruction : int64 in
     let a b ins
     ins Instruction.op ?? let op
@@ -9,6 +68,8 @@ func binary_op int64 int64 ptr@Instruction : int64 in
     if op '+' = then a b + return end
 
     if op '-' = then a b - return end
+
+    if op REVERSE_SUB = then b a - return end
 
     if op '*' = then a b * return end
 
@@ -77,16 +138,29 @@ func interpret int64 ptr@Instruction ptr@int64 ptr@Binding : in
             ins Instruction.value ?? let head
 
             while head i > do
-                bindings head binding_slot Binding.initialized false !!
+                if bindings head + Binding.slot ?? i > then
+                    bindings head binding_slot Binding.initialized false !!
+                end
+
                 bindings head + Binding.previous ?? let head
             end
 
         elif op OP_ELIF = op OP_ELSE = || op OP_LOOP = || then
             ins Instruction.value ?? let i
 
-        elif op PUSH_INT = then
+        elif op PUSH_INT = op PUSH_CHAR = || then
             sp ins Instruction.value ?? !!
             sp 1 + let sp
+
+        elif op PUSH_STRING = then
+            sp ins string_address !!
+            sp 1 + let sp
+
+        elif op CAST_CHAR = then
+            sp 1 - dup ?? 255 & !!
+
+        elif op OP_READ = then
+            sp 1 - dup ?? ins read_character !!
 
         elif op OP_LET = then
             ins Instruction.value ?? let n
@@ -119,7 +193,7 @@ func interpret int64 ptr@Instruction ptr@int64 ptr@Binding : in
         elif op '~' = then
             sp 1 - dup ?? ~ !!
 
-        elif op OP_END != op OP_WHILE != && then
+        elif op OP_END != op OP_WHILE != && op CAST_INT != && then
             sp 1 - let sp
 
             if op PRINT_INT = then

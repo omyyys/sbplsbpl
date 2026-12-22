@@ -1,0 +1,1 @@
+1:3: error: invalid hex escape sequence '\xG1' in string literal (expected two hex digits)

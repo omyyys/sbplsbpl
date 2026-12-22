@@ -1,0 +1,1 @@
+1:2: error: character literal must contain exactly one character (found 'a' followed by 'b')

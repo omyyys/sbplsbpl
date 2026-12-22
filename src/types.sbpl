@@ -1,0 +1,171 @@
+include "parser.sbpl"
+
+define TYPE_INT64 1
+define TYPE_CHAR 2
+define TYPE_STRING 3
+
+; Branches share immutable stack tails. A reach rebuilds at most three entries.
+struct TypeNode in
+    kind int64
+    rest int64
+    depth int64
+end
+
+declare nodes TypeNode LIMIT 3 * 1 +
+var node_count int64
+
+func top_type int64 : int64 in nodes swap + TypeNode.kind ?? end
+
+func pop_type int64 : int64 in nodes swap + TypeNode.rest ?? end
+
+func type_depth int64 : int64 in nodes swap + TypeNode.depth ?? end
+
+func push_type int64 int64 : int64 in
+    let stack kind
+    node_count dup ?? 1 + !!
+    nodes node_count ?? + let node
+    node TypeNode.kind kind !!
+    node TypeNode.rest stack !!
+    node TypeNode.depth stack type_depth 1 + !!
+    node_count ??
+end
+
+func same_types? int64 int64 : bool in
+    let a b
+
+    if a type_depth b type_depth != then false return end
+
+    while a b != do
+        if a top_type b top_type != then false return end
+
+        a pop_type let a
+        b pop_type let b
+    end
+
+    true
+end
+
+func type_name int64 : string in
+    let kind
+
+    if kind TYPE_CHAR = then "char" return end
+
+    if kind TYPE_STRING = then "ptr@char" return end
+
+    "int64"
+end
+
+func type_constructor int64 : string in
+    let kind
+
+    if kind TYPE_CHAR = then "TChar" return end
+
+    if kind TYPE_STRING = then "TPtr TChar" return end
+
+    "TInt64"
+end
+
+func print_types int64 : in
+    let stack
+    "[" eprints
+
+    while stack do
+        stack top_type type_name eprints
+        stack pop_type let stack
+
+        if stack then ", " eprints end
+    end
+
+    "]" eputs
+end
+
+func type_error ptr@Instruction string : in
+    let ins message
+    ins Instruction.pos "type error" diagnostic message eputs 1 exit
+end
+
+func require_ints ptr@Instruction int64 int64 : int64 in
+    let ins stack needed
+    stack let rest
+    0 let i
+
+    while i needed < do
+        if rest top_type TYPE_INT64 != then
+            ins Instruction.pos "type error" diagnostic
+
+            if needed 1 = then "[int64]" else "[int64, int64]" end let expected
+
+            "type mismatch: expected " eprints expected eprints " but got [" eprints
+            stack top_type type_name eprints
+
+            if needed 2 = then ", " eprints stack pop_type top_type type_name eprints end
+
+            "]" eputs 1 exit
+        end
+
+        rest pop_type let rest
+        i 1 + let i
+    end
+
+    rest
+end
+
+func comparison? char : bool in
+    let op
+    "=<>" op strcontains? op OP_NE = || op OP_LE = || op OP_GE = ||
+end
+
+func binary_type ptr@Instruction int64 int64 : int64 in
+    let ins a b
+    ins Instruction.op ?? let op
+
+    if op comparison? then
+        if a TYPE_STRING = b TYPE_STRING = = then TYPE_INT64 return end
+
+    elif a TYPE_INT64 = b TYPE_INT64 = && then
+        TYPE_INT64 return
+
+    elif op '+' = op '-' = || then
+        if a TYPE_STRING != b TYPE_STRING != && then TYPE_CHAR return end
+
+        if a TYPE_STRING = b TYPE_INT64 = && then TYPE_STRING return end
+
+        if a TYPE_INT64 = b TYPE_STRING = && then
+            if op '-' = then ins Instruction.op REVERSE_SUB !! end
+
+            TYPE_STRING return
+        end
+
+        if a TYPE_STRING = b TYPE_STRING = && op '-' = && then TYPE_INT64 return end
+    end
+
+    ins Instruction.pos "type error" diagnostic
+
+    if op comparison? then "comparison" else "arithmetic" end eprints
+    " operator " eprints STDERR ins Instruction.word ?? ins Instruction.length ?? sys_write drop
+    " type mismatch, got " eprints a type_constructor eprints " and " eprints b type_constructor eputs
+    1 exit
+    0
+end
+
+func stack_types int64 char int64 : int64 in
+    let stack op inputs
+    declare args int64 3
+    args inputs + let sp
+    sp let p
+
+    while p args > do
+        p 1 - let p
+        p stack top_type !!
+        stack pop_type let stack
+    end
+
+    sp op stack_op let sp
+
+    while p sp < do
+        stack p ?? push_type let stack
+        p 1 + let p
+    end
+
+    stack
+end

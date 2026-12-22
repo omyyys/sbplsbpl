@@ -1,0 +1,182 @@
+include "malloc.sbpl"
+include "typecheck.sbpl"
+
+define MEMORY_BASE 4294967296
+define SYS_MMAP 9
+define SYS_MUNMAP 11
+define PAGE_SIZE 4096
+
+struct Block in
+    address int64
+    size int64
+    data ptr@char
+    local bool
+end
+
+var blocks ptr@Block
+var block_count int64
+var capacity int64
+var used int64
+
+declare literals ptr@Instruction LIMIT
+var guest_argc int64
+var guest_argv int64
+var guest_envp int64
+
+func reserve ptr@char int64 bool : int64 in
+    let data size local
+    block_count ?? let i
+    if i capacity ?? = then
+        capacity i 2 * 64 + !!
+        blocks blocks ?? capacity ?? sizeof@Block * realloc ptr@Block !!
+    end
+
+    if blocks ?? NULL = data NULL = || then "sbplsbpl: cannot allocate guest memory" eputs 1 exit end
+
+    blocks ?? i + let block
+    block Block.address MEMORY_BASE used ?? + !!
+    block Block.size size !!
+    block Block.data data !!
+    block Block.local local !!
+    block_count i 1 + !!
+
+    ; Guest addresses keep increasing even after local storage is released.
+    used dup ?? size 15 + -8 & + !!
+    block Block.address ??
+end
+
+func allocate_object ptr@Instruction bool : int64 in
+    let ins local
+    ins 1 + Instruction.value ?? let size
+    if size 0 = then ins Instruction.pos "invalid allocation size" runtime_error end
+
+    if size PAGE_SIZE < then
+        size 1 calloc ptr@char
+    else
+        ; Anonymous mappings keep untouched pages of large arrays sparse.
+        SYS_MMAP 0 size 3 34 -1 0 __syscall6__ let addr
+        if addr 0 < then ins Instruction.pos "cannot allocate guest memory" runtime_error end
+        addr ptr@char
+    end
+
+    size local reserve
+end
+
+func release_locals int64 : in
+    let first
+    first let dest
+
+    while first block_count ?? < do
+        blocks ?? first + let block
+        if block Block.local ?? then
+            block Block.data ?? let data
+            block Block.size ?? let size
+            if size PAGE_SIZE < then data free
+            else SYS_MUNMAP data size __syscall2__ drop end
+        else
+            ; A literal first encountered in this call outlives it.
+            if dest first != then blocks ?? dest + block sizeof@Block memcpy end
+            dest 1 + let dest
+        end
+        first 1 + let first
+    end
+
+    block_count dest !!
+end
+
+func memory_address int64 ptr@Instruction : ptr@char in
+    let address ins
+    ins Instruction.value ?? let width
+    0 let low
+    block_count ?? let high
+
+    while low high < do
+        low high + 2 / let mid
+        blocks ?? mid + let block
+        block Block.address ?? let base
+
+        if address base < then
+            mid let high
+        elif address base - block Block.size ?? width - <= then
+            block Block.data ?? address base - + return
+        else
+            mid 1 + let low
+        end
+    end
+
+    ins Instruction.pos
+    if width 8 = then "invalid memory access (8 bytes)" else "invalid memory access (1 bytes)" end runtime_error
+    NULL ptr@char
+end
+
+func store_string string int64 : int64 in
+    let data len
+    data len copy_text len 1 + false reserve
+end
+
+func store_vector ptr@ptr@char int64 : int64 in
+    let strings n
+    n 1 + 8 * let bytes
+    bytes malloc ptr@int64 let entries
+    if entries NULL = then "sbplsbpl: cannot allocate guest memory" eputs 1 exit end
+
+    0 let i
+    while i n < do
+        strings i + ?? let data
+        entries i + data data strlen store_string !!
+        i 1 + let i
+    end
+
+    entries n + 0 !!
+    entries ptr@char bytes false reserve
+end
+
+func init_arguments string int64 : in
+    let file first
+    argc first - 1 + let n
+    ; Reuse the slot before the guest arguments for argv[0].
+    argv first + 1 - let args
+    args ?? let saved
+    args file !!
+
+    0 let vars
+    while envp vars + ?? NULL != do vars 1 + let vars end
+
+    guest_argc n !!
+    guest_argv args n store_vector !!
+    args saved !!
+    guest_envp envp vars store_vector !!
+end
+
+func string_address ptr@Instruction : int64 in
+    let ins
+
+    if ins Instruction.value ?? then ins Instruction.value ?? return end
+
+    ins Instruction.word ?? let data
+    ins Instruction.length ?? let len
+    0 let hash
+    0 let i
+
+    while i len < do
+        hash 31 * data i + ?? int64 + LIMIT % let hash
+        i 1 + let i
+    end
+
+    while literals hash + ?? NULL ptr@Instruction != do
+        literals hash + ?? let other
+
+        if other Instruction.length ?? len = then
+            if data other Instruction.word ?? len memeq? then
+                ins Instruction.value other Instruction.value ?? !!
+                ins Instruction.value ?? return
+            end
+        end
+
+        hash 1 + LIMIT % let hash
+    end
+
+    literals hash + ins !!
+    ins Instruction.value data len store_string !!
+    ins Instruction.value ??
+end

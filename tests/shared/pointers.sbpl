@@ -1,0 +1,39 @@
+func int64?? ptr@int64 int64 : int64 in
+    + ??
+end
+
+func int64$$ ptr@int64 int64 int64 : in
+    let i
+    + i !!
+end
+
+func row_ptr ptr@any : ptr@int64 in
+    ptr@char 1 + ptr@int64
+end
+
+func first ptr@ptr@any : ptr@any in
+    ??
+end
+
+"abcdefghijklmnop" let bytes
+bytes row_ptr let row
+row 0 513 int64$$
+row 1 42 int64$$
+row 0 int64?? print
+row 1 int64?? print
+bytes 2 + ?? int64 print
+bytes 2 + '\0' !!
+row ?? print
+
+bytes ptr@ptr@int64 let holder
+holder row !!
+holder ?? 1 int64?? print
+
+1 row + row - print
+1 row 2 + - row - print
+row 1 - row - print
+row int64 ptr@int64 row = print
+row 0 ptr@any != print
+argv first argv ?? = print
+
+6000 ptr@ptr@ptr@any 10 + int64 print

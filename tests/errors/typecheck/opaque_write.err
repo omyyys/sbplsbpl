@@ -1,0 +1,1 @@
+1:13: type error: cannot store through ptr@any (cast ptr to ptr@T first)

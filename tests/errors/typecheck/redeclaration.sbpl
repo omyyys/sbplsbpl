@@ -1,0 +1,2 @@
+var row int64
+declare row char 5

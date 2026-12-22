@@ -43,28 +43,41 @@ func same_types? int64 int64 : bool in
     true
 end
 
-func type_name int64 : string in
+func print_type int64 : in
     let kind
 
-    if kind TYPE_CHAR = then "char" return end
+    while kind pointer_type? do
+        "ptr@" eprints
+        kind pointee let kind
+    end
 
-    if kind TYPE_STRING = then "ptr@char" return end
-
-    if kind TYPE_STRINGS = then "ptr@ptr@char" return end
-
-    "int64"
+    if kind TYPE_CHAR = then "char"
+    elif kind TYPE_ANY = then "any"
+    else "int64" end eprints
 end
 
-func type_constructor int64 : string in
+func print_constructor int64 : in
     let kind
+    0 let brackets
 
-    if kind TYPE_CHAR = then "TChar" return end
+    while kind pointer_type? do
+        "TPtr " eprints
+        kind pointee let kind
 
-    if kind TYPE_STRING = then "TPtr TChar" return end
+        if kind pointer_type? then
+            "(" eprints
+            brackets 1 + let brackets
+        end
+    end
 
-    if kind TYPE_STRINGS = then "TPtr (TPtr TChar)" return end
+    if kind TYPE_CHAR = then "TChar"
+    elif kind TYPE_ANY = then "TAny"
+    else "TInt64" end eprints
 
-    "TInt64"
+    while brackets do
+        ")" eprints
+        brackets 1 - let brackets
+    end
 end
 
 func print_types int64 : in
@@ -72,7 +85,7 @@ func print_types int64 : in
     "[" eprints
 
     while stack do
-        stack top_type type_name eprints
+        stack top_type print_type
         stack pop_type let stack
 
         if stack then ", " eprints end
@@ -98,9 +111,9 @@ func require_ints ptr@Instruction int64 int64 : int64 in
             if needed 1 = then "[int64]" else "[int64, int64]" end let expected
 
             "type mismatch: expected " eprints expected eprints " but got [" eprints
-            stack top_type type_name eprints
+            stack top_type print_type
 
-            if needed 2 = then ", " eprints stack pop_type top_type type_name eprints end
+            if needed 2 = then ", " eprints stack pop_type top_type print_type end
 
             "]" eputs 1 exit
         end
@@ -117,8 +130,30 @@ func comparison? char : bool in
     "=<>" op strcontains? op OP_NE = || op OP_LE = || op OP_GE = ||
 end
 
-func pointer_type? int64 : bool in
-    dup TYPE_STRING = swap TYPE_STRINGS = ||
+func type_size int64 : int64 in
+    let kind
+    if kind TYPE_CHAR = kind TYPE_ANY = || then 1 else 8 end
+end
+
+func compatible? int64 int64 : bool in
+    let a b
+
+    while a pointer_type? b pointer_type? && do
+        a pointee let a
+        b pointee let b
+    end
+
+    a b = a TYPE_ANY = || b TYPE_ANY = ||
+end
+
+func pointer_offset ptr@Instruction int64 char : int64 in
+    let ins kind op
+    kind pointee type_size let stride
+    if ins Instruction.op ?? '-' = then 0 stride - let stride end
+
+    ins Instruction.op op !!
+    ins Instruction.value stride !!
+    kind
 end
 
 func binary_type ptr@Instruction int64 int64 : int64 in
@@ -126,11 +161,14 @@ func binary_type ptr@Instruction int64 int64 : int64 in
     ins Instruction.op ?? let op
 
     if op comparison? then
-        if a pointer_type? b pointer_type? && a b != && then
-            ins "pointer comparison requires same ptr@T types" type_error
+        if a pointer_type? b pointer_type? && then
+            if a b != a TYPE_ANY pointer_to != && b TYPE_ANY pointer_to != && then
+                ins "pointer comparison requires same ptr@T types" type_error
+            end
+            TYPE_INT64 return
         end
 
-        if a pointer_type? b pointer_type? = then TYPE_INT64 return end
+        if a pointer_type? b pointer_type? || ! then TYPE_INT64 return end
 
     elif a TYPE_INT64 = b TYPE_INT64 = && then
         TYPE_INT64 return
@@ -138,23 +176,9 @@ func binary_type ptr@Instruction int64 int64 : int64 in
     elif op '+' = op '-' = || then
         if a pointer_type? b pointer_type? || ! then TYPE_CHAR return end
 
-        if a TYPE_STRINGS = b TYPE_INT64 = && then
-            ins Instruction.op if op '+' = then ADD_PTR else SUB_PTR end !!
-            TYPE_STRINGS return
-        end
+        if a pointer_type? b TYPE_INT64 = && then ins a OFFSET_PTR pointer_offset return end
 
-        if a TYPE_INT64 = b TYPE_STRINGS = && then
-            ins Instruction.op if op '+' = then REVERSE_ADD_PTR else REVERSE_SUB_PTR end !!
-            TYPE_STRINGS return
-        end
-
-        if a TYPE_STRING = b TYPE_INT64 = && then TYPE_STRING return end
-
-        if a TYPE_INT64 = b TYPE_STRING = && then
-            if op '-' = then ins Instruction.op REVERSE_SUB !! end
-
-            TYPE_STRING return
-        end
+        if a TYPE_INT64 = b pointer_type? && then ins b REVERSE_OFFSET_PTR pointer_offset return end
 
         if a pointer_type? b pointer_type? && op '-' = && then TYPE_INT64 return end
     end
@@ -163,7 +187,7 @@ func binary_type ptr@Instruction int64 int64 : int64 in
 
     if op comparison? then "comparison" else "arithmetic" end eprints
     " operator " eprints ins write_name
-    " type mismatch, got " eprints a type_constructor eprints " and " eprints b type_constructor eputs
+    " type mismatch, got " eprints a print_constructor " and " eprints b print_constructor "" eputs
     1 exit
     0
 end
@@ -211,7 +235,7 @@ func print_signature ptr@int64 int64 : in
     while i n < do
         if i then ", " eprints end
 
-        types i + ?? type_name eprints
+        types i + ?? print_type
         i 1 + let i
     end
 
@@ -245,7 +269,7 @@ func check_call ptr@Instruction int64 : int64 in
         i 1 - let i
         actual_args i + stack top_type !!
 
-        if inputs i + ?? stack top_type != then false let matches end
+        if inputs i + ?? stack top_type compatible? ! then false let matches end
 
         stack pop_type let stack
     end

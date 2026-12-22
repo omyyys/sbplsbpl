@@ -13,8 +13,10 @@ define TOK_OP 3
 define TOK_CHAR 4
 define TOK_STRING 5
 define TOK_EOL 6
+define TOK_FLOAT 7
 
 define OP_READ 'R'
+define OP_WRITE 'M'
 
 define OP_NE 'N'
 define OP_LE 'L'
@@ -53,6 +55,8 @@ func paired_op char char : char in
         if first '>' = then OP_GE return end
 
     elif first second = then
+        if first '!' = then OP_WRITE return end
+
         if first '&' = then OP_AND return end
 
         if first '|' = then OP_OR return end
@@ -327,6 +331,21 @@ func lex_token ptr@Lexer ptr@Token : bool in
 
         while lexer current isdigit? do lexer advance end
 
+        if lexer current '.' = then
+            tok Token.kind TOK_FLOAT !!
+            lexer advance
+            if lexer current isdigit? ! then lexer Lexer.pos "expected digit after decimal point" lexer_error end
+            while lexer current isdigit? do lexer advance end
+        end
+
+        if lexer current 'e' = lexer current 'E' = || then
+            tok Token.kind TOK_FLOAT !!
+            lexer advance
+            if lexer current '+' = lexer current '-' = || then lexer advance end
+            if lexer current isdigit? ! then lexer Lexer.pos "expected exponent digits" lexer_error end
+            while lexer current isdigit? do lexer advance end
+        end
+
     elif c word_start? then
         tok Token.kind TOK_WORD !!
 
@@ -335,10 +354,6 @@ func lex_token ptr@Lexer ptr@Token : bool in
     elif ":+-*/%=!<>&|~" c strcontains? then
         tok Token.kind TOK_OP !!
         lexer advance
-
-        if c '!' = lexer current '!' = && then
-            tok Token.pos "error" diagnostic "unsupported operator !!" eputs 1 exit
-        end
 
         c lexer current paired_op let pair
 

@@ -1,0 +1,2 @@
+declare row int64 -5 2 / 5 +
+row 2 + ?? print

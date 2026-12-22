@@ -1,0 +1,30 @@
+define WIDTH 5
+
+func seed : in
+    row WIDTH 1 - + 42 !!
+end
+
+seed
+declare row int64 WIDTH 2 * 2 /
+var selected ptr@int64
+selected row WIDTH 1 - + !!
+selected ?? ?? print
+row ?? print
+
+func shadow : ptr@char in
+    declare row char 3 2 +
+    row 4 + 'Z' !!
+    row 4 + ?? int64 print
+    "ok"
+end
+
+shadow ?? int64 print
+selected ?? ?? print
+
+2 let n
+while n do
+    var cell int64
+    if n 2 = then cell 45 !! end
+    cell ?? print
+    n 1 - let n
+end

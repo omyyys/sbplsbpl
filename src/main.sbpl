@@ -4,36 +4,10 @@ include "stdio.sbpl"
 include "typecheck.sbpl"
 include "interpreter.sbpl"
 
-; At most one instruction per source byte.
-declare source char LIMIT 1 +
 declare program Instruction LIMIT
 declare branches Branch LIMIT
 declare bindings Binding LIMIT
 declare stack int64 LIMIT
-
-func read_source string : int64 in
-    let file
-    file fopenr let fd
-
-    if fd 0 < then file "cannot open input" file_error end
-
-    0 let size
-
-    1 let n
-
-    while n 0 > do
-        fd source size + LIMIT 1 + size - fread let n
-
-        if n 0 < then file "cannot read input" file_error end
-
-        size n + let size
-
-        if size LIMIT > then file "input exceeds 64 KiB" file_error end
-    end
-
-    source size + '\0' !!
-    size
-end
 
 var silent bool
 
@@ -98,7 +72,7 @@ end
 
 var lexer Lexer
 parse_options let file first_guest
-lexer file source file read_source init_lexer
+lexer file open_source
 lexer program parse let count
 
 file "checking types" log_msg

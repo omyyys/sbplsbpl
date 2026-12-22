@@ -1,4 +1,5 @@
 include "diagnostics.sbpl"
+include "malloc.sbpl"
 
 struct Lexer in
     cursor ptr@char
@@ -11,6 +12,7 @@ define TOK_WORD 2
 define TOK_OP 3
 define TOK_CHAR 4
 define TOK_STRING 5
+define TOK_EOL 6
 
 define OP_READ 'R'
 
@@ -24,10 +26,20 @@ define OP_SHR 'h'
 
 struct Token in
     kind int64
+    newline bool
     op char
     start ptr@char
     length int64
     pos Position
+end
+
+func word_is? ptr@Token string : bool in
+    let tok word
+    tok Token.length ?? let len
+
+    if len word strlen != then false return end
+
+    tok Token.start ?? word len memeq?
 end
 
 func paired_op char char : char in
@@ -80,9 +92,18 @@ func advance ptr@Lexer : in
     lexer Lexer.cursor dup ?? 1 + !!
 end
 
+func word_start? char : bool in
+    dup isalpha? swap '_' = ||
+end
+
 func word_char? char : bool in
     let c
-    c isalpha? c isdigit? || "_&?!$()@.+-/*" c strcontains? ||
+    c word_start? c isdigit? || "&?!$()@.+-/*" c strcontains? ||
+end
+
+func line_end ptr@Lexer : in
+    let lexer
+    while lexer current '\n' != lexer current 0 != && do lexer advance end
 end
 
 func skip_inline ptr@Lexer : in
@@ -92,7 +113,7 @@ func skip_inline ptr@Lexer : in
         lexer current let c
 
         if c ';' = then
-            while lexer current '\n' != lexer current 0 != && do lexer advance end
+            lexer line_end
 
         elif c '\n' = then
             return
@@ -110,6 +131,8 @@ func lexer_error ptr@Position string : in
     let pos message
     pos "error" diagnostic message eputs 1 exit
 end
+
+include "preprocess.sbpl"
 
 func hex_digit char : int64 in
     let c
@@ -269,13 +292,9 @@ func lex_string ptr@Lexer ptr@Token : in
 end
 
 ; The source has a trailing zero, only the byte at limit is EOF
-func lex ptr@Lexer ptr@Token : bool in
+func lex_token ptr@Lexer ptr@Token : bool in
     let lexer tok
     lexer skip_inline
-
-    while lexer current '\n' = do
-        lexer advance lexer skip_inline
-    end
 
     lexer Lexer.cursor ?? let start
 
@@ -285,7 +304,11 @@ func lex ptr@Lexer ptr@Token : bool in
     tok Token.pos lexer Lexer.pos sizeof@Position memcpy
     start ?? let c
 
-    if c '"' = then
+    if c '\n' = then
+        tok Token.kind TOK_EOL !!
+        lexer advance
+
+    elif c '"' = then
         lexer tok lex_string
         true return
 
@@ -304,7 +327,7 @@ func lex ptr@Lexer ptr@Token : bool in
 
         while lexer current isdigit? do lexer advance end
 
-    elif c isalpha? c '_' = || then
+    elif c word_start? then
         tok Token.kind TOK_WORD !!
 
         while lexer current word_char? do lexer advance end
@@ -342,4 +365,58 @@ func lex ptr@Lexer ptr@Token : bool in
 
     tok Token.length lexer Lexer.cursor ?? start - !!
     true
+end
+
+; Expansions reuse consumed input. Instructions retain their text through execution.
+declare token_text char LIMIT
+var text_size int64
+
+func keep_token ptr@Token : in
+    let tok
+    tok Token.kind ?? let kind
+    tok Token.length ?? let len
+    if kind TOK_STRING = then len 2 + let len end
+
+    if text_size ?? len + LIMIT > then tok Token.pos "expanded program exceeds 64 KiB" lexer_error end
+
+    if kind TOK_WORD = kind TOK_OP = || kind TOK_STRING = || then
+        token_text text_size ?? + let dest
+        dest tok Token.start ?? len memcpy
+        tok Token.start dest !!
+    end
+
+    text_size dup ?? len + !!
+end
+
+func next_token ptr@Lexer ptr@Token : bool in
+    let lexer tok
+
+    while true do
+        if lexer tok lex_token ! then
+            if include_depth ?? 0 = then false return end
+
+            include_depth dup ?? 1 - !!
+            lexer parents include_depth ?? + sizeof@Lexer memcpy
+
+        elif tok Token.kind ?? TOK_EOL = then
+            true return
+
+        elif lexer tok preprocess ! then
+            tok keep_token
+            true return
+        end
+    end
+    false
+end
+
+func lex ptr@Lexer ptr@Token : bool in
+    let lexer tok
+    tok Token.newline false !!
+
+    while lexer tok next_token do
+        if tok Token.kind ?? TOK_EOL != then true return end
+        tok Token.newline true !!
+    end
+
+    false
 end

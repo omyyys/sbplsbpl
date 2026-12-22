@@ -2,4 +2,7 @@ func square int64 : int64 in
     dup *
 end
 
-5 square print
+define N 5
+define DOUBLE dup +
+
+N DOUBLE square DOUBLE print

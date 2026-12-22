@@ -1,0 +1,18 @@
+define NUMBER int64
+define VALUE 5
+include "includes/entry.sbpl"
+initial print
+include "includes/./values.sbpl"
+
+func square NUMBER : NUMBER in
+    dup *
+end
+
+ANSWER print
+define VALUE 3
+ANSWER print
+
+define EMPTY
+define TEXT "VALUE\n"
+EMPTY TEXT ?? int64 print
+TEXT 5 + ?? int64 print

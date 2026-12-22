@@ -91,15 +91,6 @@ func stack_op ptr@int64 char : ptr@int64 in
     sp
 end
 
-func word_is? ptr@Token string : bool in
-    let tok word
-    tok Token.length ?? let len
-
-    if len word strlen != then false return end
-
-    tok Token.start ?? word len memeq?
-end
-
 func parse_word ptr@Token : char in
     let tok
 
@@ -215,11 +206,7 @@ func parse_signature ptr@Lexer ptr@Instruction int64 : in
     let lexer ins start
     var tok Token
 
-    lexer skip_inline
-
-    if lexer current '\n' = then lexer Lexer.pos "expected identifier" lexer_error end
-
-    if lexer tok lex ! then lexer Lexer.pos "expected identifier" lexer_error end
+    if lexer tok next_token ! then lexer Lexer.pos "expected identifier" lexer_error end
 
     if tok Token.kind ?? TOK_WORD != tok parse_word IDENT != || tok "ptr@char" word_is? || tok "ptr@ptr@char" word_is? || then
         tok Token.pos "expected identifier" lexer_error
@@ -236,21 +223,17 @@ func parse_signature ptr@Lexer ptr@Instruction int64 : in
     false let outputs
 
     while true do
-        lexer skip_inline
-        lexer current '\n' = let newline
-
-        if newline then
-            if outputs ! then lexer Lexer.pos "expected TokColon but got TokEOL" lexer_error end
-
-            lexer advance lexer skip_inline
-
-            if lexer current '\n' = then lexer Lexer.pos "expected TokIn but got TokEOL" lexer_error end
-        end
-
-        if lexer tok lex ! then
+        if lexer tok next_token ! then
             if outputs then lexer Lexer.pos "expected TokIn but got TokEOF" lexer_error end
 
             lexer Lexer.pos "expected TokColon but got TokEOF" lexer_error
+        end
+
+        tok Token.kind ?? TOK_EOL = let newline
+        if newline then
+            if outputs ! then tok Token.pos "expected TokColon but got TokEOL" lexer_error end
+            if lexer tok next_token ! then lexer Lexer.pos "expected TokIn but got TokEOF" lexer_error end
+            if tok Token.kind ?? TOK_EOL = then tok Token.pos "expected TokIn but got TokEOL" lexer_error end
         end
 
         if tok Token.kind ?? TOK_OP = tok Token.op ?? ':' = && then
@@ -317,8 +300,8 @@ func starts_condition? char : bool in
     op OP_IF = op OP_ELIF = || op OP_WHILE = ||
 end
 
-func link_branch ptr@Instruction int64 int64 : int64 in
-    let code i top
+func link_branch ptr@Instruction int64 int64 bool : int64 in
+    let code i top newline
     code i + let ins
     ins Instruction.op ?? let op
     '\0' let open_op
@@ -328,7 +311,7 @@ func link_branch ptr@Instruction int64 int64 : int64 in
         opening Instruction.op ?? let open_op
 
         if open_op starts_condition? then
-            if opening Instruction.pos Position.line ?? ins Instruction.pos Position.line ?? != then
+            if newline then
                 if open_op OP_WHILE = then opening "expected do on the same line" parse_error end
 
                 opening "expected then on the same line" parse_error
@@ -422,7 +405,7 @@ func parse ptr@Lexer ptr@Instruction : int64 in
         if binding 0 >= then
             code binding + let keyword
 
-            if ins Instruction.op ?? IDENT = ins Instruction.pos Position.line ?? keyword Instruction.pos Position.line ?? = && then
+            if ins Instruction.op ?? IDENT = tok Token.newline ?? ! && then
                 keyword Instruction.value dup ?? 1 + !!
 
             else
@@ -455,7 +438,7 @@ func parse ptr@Lexer ptr@Instruction : int64 in
             0 let active
 
         else
-            code count top link_branch let top
+            code count top tok Token.newline ?? link_branch let top
         end
 
         count 1 + let count

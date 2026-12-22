@@ -1,0 +1,226 @@
+define PATH_LIMIT 4096
+define SYS_READLINK 89
+define SYS_FSTAT 5
+define S_IFMT 61440
+define S_IFDIR 16384
+
+declare source char LIMIT 1 +
+; Unread input grows backwards, with each included file just before its parent.
+declare pending char LIMIT 2 * 1 +
+declare parents Lexer LIMIT
+var include_depth int64
+declare included string LIMIT
+var file_count int64
+
+func close_file int64 : in SYS_CLOSE swap __syscall1__ drop end
+
+func read_source string int64 : int64 in
+    let file fd
+
+    0 let size
+    1 let n
+
+    while n 0 > do
+        fd source size + LIMIT 1 + size - fread let n
+
+        if n 0 < then file "cannot read input" file_error end
+        size n + let size
+
+        if size LIMIT > then file "input exceeds 64 KiB" file_error end
+    end
+
+    fd close_file
+    source size + '\0' !!
+    size
+end
+
+func copy_text string int64 : string in
+    let text len
+    len 1 + malloc ptr@char let copy
+    if copy NULL = then "sbplsbpl: cannot allocate source text" eputs 1 exit end
+
+    copy text len memcpy
+    copy len + '\0' !!
+    copy
+end
+
+func read_link string string : in
+    let path buf
+    SYS_READLINK path buf PATH_LIMIT __syscall3__ let n
+    if n 0 < n PATH_LIMIT >= || then path "cannot resolve path" file_error end
+    buf n + '\0' !!
+end
+
+func remember_file int64 : string in
+    let fd
+    declare link char 40
+    declare path char PATH_LIMIT
+
+    link "/proc/self/fd/" strcpy
+    fd link link strlen + itos10
+    link path read_link
+
+    0 let i
+    while i file_count ?? < do
+        if included i + ?? path streq? then NULL ptr@char return end
+        i 1 + let i
+    end
+
+    if i LIMIT = then path "too many included files" file_error end
+    path path strlen copy_text let name
+    included i + name !!
+    file_count i 1 + !!
+    name
+end
+
+func open_source ptr@Lexer string : in
+    let lexer file
+    file fopenr let fd
+    if fd 0 < then file "cannot open input" file_error end
+
+    fd remember_file drop
+    file fd read_source let size
+    pending LIMIT 2 * + size - let start
+    start source size 1 + memcpy
+    lexer file start size init_lexer
+end
+
+func open_candidate string : int64 in
+    fopenr let fd
+    if fd 0 < then fd return end
+
+    ; Linux x86-64 struct stat has st_mode at byte 24.
+    declare info int64 18
+    if SYS_FSTAT fd info __syscall2__ 0 < then fd close_file -1 return end
+    if info 3 + ?? S_IFMT & S_IFDIR = then fd close_file -1 return end
+    fd
+end
+
+func open_include string string : int64 in
+    let parent name
+    if name ?? '/' = then name open_candidate return end
+
+    declare path char PATH_LIMIT
+    parent '/' strrchr let slash
+    0 let dir_len
+    if slash NULL != then slash parent - 1 + let dir_len end
+
+    if dir_len name strlen + PATH_LIMIT < then
+        path parent dir_len memcpy
+        path dir_len + name strcpy
+        path open_candidate let fd
+        if fd 0 >= then fd return end
+    end
+
+    "/proc/self/exe" path read_link
+    path '/' strrchr 1 + let dir
+    if dir path - 4 + name strlen + PATH_LIMIT >= then -1 return end
+    dir "std/" strcpy
+    dir 4 + name strcpy
+    path open_candidate
+end
+
+func process_include ptr@Lexer : in
+    let lexer
+    lexer skip_inline
+    if lexer current '"' != then lexer Lexer.pos "expected string literal after 'include'" lexer_error end
+
+    lexer advance
+    lexer Lexer.cursor ?? let name
+
+    while lexer current '"' != do
+        if lexer current '\n' = lexer current 0 = || then
+            lexer Lexer.pos "unterminated include path" lexer_error
+        end
+        lexer advance
+    end
+
+    lexer Lexer.cursor ?? let quote
+    lexer advance
+    quote '\0' !!
+    lexer line_end
+    if lexer current '\n' = then lexer advance end
+
+    lexer Lexer.pos Position.file ?? name open_include let fd
+    if fd 0 < then
+        lexer Lexer.pos "error" diagnostic
+        "include file not found: " eprints name eputs 1 exit
+    end
+
+    fd remember_file let path
+    if path NULL = then fd close_file return end
+
+    path fd read_source let size
+    lexer Lexer.cursor ?? size 1 + - let start
+    if start pending < then lexer Lexer.pos "include buffer capacity exceeded" lexer_error end
+
+    parents include_depth ?? + lexer sizeof@Lexer memcpy
+    include_depth dup ?? 1 + !!
+    start source size 1 + memcpy
+    lexer path start size init_lexer
+end
+
+struct Definition in
+    name ptr@char
+    text ptr@char
+    size int64
+end
+
+declare definitions Definition LIMIT
+var definition_count int64
+var expansions int64
+
+func process_define ptr@Lexer : in
+    let lexer
+    lexer skip_inline
+    lexer current let c
+    if c word_start? ! then lexer Lexer.pos "expected identifier after 'define'" lexer_error end
+
+    if definition_count ?? LIMIT = then lexer Lexer.pos "too many definitions" lexer_error end
+    definitions definition_count ?? + let entry
+    definition_count dup ?? 1 + !!
+
+    lexer Lexer.cursor ?? let name
+    while lexer current word_char? do lexer advance end
+    lexer Lexer.cursor ?? name - let len
+    entry Definition.name name len copy_text !!
+
+    lexer skip_inline
+    lexer Lexer.cursor ?? let text
+    lexer line_end
+    lexer Lexer.cursor ?? text - let size
+    entry Definition.text text size copy_text !!
+    entry Definition.size size !!
+
+    if lexer current '\n' = then lexer advance end
+end
+
+func preprocess ptr@Lexer ptr@Token : bool in
+    let lexer tok
+
+    if tok Token.kind ?? TOK_WORD != then false return end
+    if tok "define" word_is? then lexer process_define true return end
+    if tok "include" word_is? then lexer process_include true return end
+
+    definition_count ?? let i
+    while i do
+        i 1 - let i
+        definitions i + let entry
+
+        if tok entry Definition.name ?? word_is? then
+            entry Definition.size ?? let size
+            lexer Lexer.cursor ?? size - let start
+
+            if start pending < expansions ?? LIMIT >= || then
+                tok Token.pos "macro expansion limit exceeded" lexer_error
+            end
+
+            expansions dup ?? 1 + !!
+            start entry Definition.text ?? size memcpy
+            lexer Lexer.cursor start !!
+            true return
+        end
+    end
+
+    false
+end

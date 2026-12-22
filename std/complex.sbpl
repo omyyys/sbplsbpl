@@ -1,0 +1,136 @@
+include "math.sbpl"
+include "malloc.sbpl"
+
+struct Complex in
+    real float64
+    imag float64
+end
+
+define c+ cadd
+define c- csub
+define c* cmul
+define c*s cscale
+define c/ cdiv
+
+func complex_into float64 float64 ptr@Complex : in
+    let x y c
+
+    c Complex.real x !!
+    c Complex.imag y !!
+end
+
+func complexcpy ptr@Complex ptr@Complex : in sizeof@Complex memcpy end
+
+func complex float64 float64 : ptr@Complex in
+    let x y
+
+    sizeof@Complex malloc ptr@Complex let c
+    if c NULL = then c return end
+
+    x y c complex_into
+    c
+end
+
+func uncomplex ptr@Complex : float64 float64 in
+    dup Complex.real ?? swap Complex.imag ??
+end
+
+func complex?? ptr@Complex int64 : ptr@Complex in
+    +
+end
+
+func complex$$ ptr@Complex int64 ptr@Complex : in
+    let c
+    complex?? c complexcpy
+end
+
+func real ptr@Complex : float64 in Complex.real ?? end
+func imag ptr@Complex : float64 in Complex.imag ?? end
+
+func cadd ptr@Complex ptr@Complex ptr@Complex : in
+    let result
+    uncomplex let x2 y2
+    uncomplex let x1 y1
+
+    x1 x2 +
+    y1 y2 +
+    result complex_into
+end
+
+func csub ptr@Complex ptr@Complex ptr@Complex : in
+    let result
+    uncomplex let x2 y2
+    uncomplex let x1 y1
+
+    x1 x2 -
+    y1 y2 -
+    result complex_into
+end
+
+func cmul ptr@Complex ptr@Complex ptr@Complex : in
+    let result
+    uncomplex let x2 y2
+    uncomplex let x1 y1
+
+    x1 x2 * y1 y2 * -
+    x1 y2 * y1 x2 * +
+    result complex_into
+end
+
+func cscale ptr@Complex float64 ptr@Complex : in
+    let scalar result
+    uncomplex let x y
+
+    x scalar * y scalar *
+    result complex_into
+end
+
+func cdiv ptr@Complex ptr@Complex ptr@Complex : in
+    let result
+    uncomplex let y1 y2
+    uncomplex let x1 x2
+
+    x1 y1 * x2 y2 * +
+    x2 y1 * x1 y2 * -
+
+    result complex_into
+
+    result 1.0 y1 y1 * y2 y2 * + /
+    result cscale
+end
+
+func cabs ptr@Complex : float64 in
+    uncomplex
+    dup * swap dup * + sqrt
+end
+
+func cconj ptr@Complex ptr@Complex : in
+    let result
+    uncomplex let x y
+
+    x y negf64 result complex_into
+end
+
+func cexp ptr@Complex ptr@Complex : in
+    let result
+    uncomplex let x y
+
+    y cos x exp *
+    y sin x exp *
+
+    result complex_into
+end
+
+func printcomplex ptr@Complex : in
+    uncomplex let x y
+
+    if y 0.0 >= then
+        x printf64 " + " prints y printf64 'i' putchar
+    else
+        x printf64 " - " prints y negf64 printf64 'i' putchar
+    end
+end
+
+func putcomplex ptr@Complex : in
+    printcomplex '\n' putchar
+end

@@ -1,0 +1,28 @@
+include "stdio.sbpl"
+include "interpreter.sbpl"
+
+; At most one instruction per source byte.
+define LIMIT 65536
+declare source char LIMIT 1 +
+declare program Instruction LIMIT
+declare stack int64 LIMIT
+
+func read_source string : in
+    fopenr let fd
+    if fd 0 < then "cannot open input" eputs 1 exit end
+    0 let size
+
+    while true do
+        fd source size + LIMIT 1 + size - fread let n
+        if n 0 < then "cannot read input" eputs 1 exit end
+        if n 0 = then source size + '\0' !! return end
+        if source size + 0 n memchr NULL != then "invalid source byte" eputs 1 exit end
+        size n + let size
+        if size LIMIT > then "input exceeds 64 KiB" eputs 1 exit end
+    end
+end
+
+if argc 2 != then "usage: sbplsbpl FILE" eputs 1 exit end
+argv 1 + ?? read_source
+source program parse let count
+count program stack interpret

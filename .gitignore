@@ -1,0 +1,8 @@
+*.md
+!README.md
+
+/sbplsbpl
+/build/
+
+.pytest_cache/
+__pycache__/

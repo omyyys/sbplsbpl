@@ -1,0 +1,43 @@
+include "lexer.sbpl"
+
+define PUSH_INT 'i'
+define PRINT_INT 'p'
+
+struct Instruction in
+    op char
+    value int64
+end
+
+func parse string ptr@Instruction : int64 in
+    let p code
+    0 0 let count depth
+    while p ?? do
+        p lex let start next
+        if start next = then count return end
+        code count + let ins
+        start ?? let c
+        if c isdigit? c '-' = next start - 1 > && || then
+            ins Instruction.op PUSH_INT !!
+            ins Instruction.value start stoi !!
+            depth 1 + let depth
+
+        elif "+-*/%" c strcontains? then
+            if depth 2 < then "stack underflow" eputs 1 exit end
+            ins Instruction.op c !!
+            depth 1 - let depth
+
+        elif next start - 5 = then
+            if start "print" 5 memeq? ! then "unknown word" eputs 1 exit end
+            if depth 1 < then "stack underflow" eputs 1 exit end
+            ins Instruction.op PRINT_INT !!
+            depth 1 - let depth
+
+        else
+            "unexpected token" eputs 1 exit
+        end
+
+        next let p
+        count 1 + let count
+    end
+    count
+end

@@ -1,0 +1,38 @@
+include "parser.sbpl"
+
+define __SBPL_SBPL_OVERFLOW__ -9223372036854775808
+
+func arithmetic int64 int64 char : int64 in
+    let a b op
+    if op '+' = then a b + return end
+    if op '-' = then a b - return end
+    if op '*' = then a b * return end
+    if b 0 = then
+        if op '%' = then "remainder by zero" else "division by zero" end
+        eputs 1 exit
+    end
+
+    if a __SBPL_SBPL_OVERFLOW__ = b -1 = && then "signed division overflow" eputs 1 exit end
+    if op '/' = then a b / else a b % end
+end
+
+func interpret int64 ptr@Instruction ptr@int64 : in
+    let count code sp
+    0 let i
+    while i count < do
+        code i + let ins
+        ins Instruction.op ?? let op
+        if op PUSH_INT = then
+            sp ins Instruction.value ?? !!
+            sp 1 + let sp
+        else
+            sp 1 - let sp
+            if op PRINT_INT = then
+                sp ?? print
+            else
+                sp 1 - dup ?? sp ?? op arithmetic !!
+            end
+        end
+        i 1 + let i
+    end
+end

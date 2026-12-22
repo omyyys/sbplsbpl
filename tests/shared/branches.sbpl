@@ -1,0 +1,40 @@
+40
+
+if 0 1 - then
+    2
+
+else
+    1 0 /
+end
+
++ print
+
+if 0 then
+    99 print
+end
+
+if 0 then
+    11 print
+
+else
+    22 print
+end
+
+5 if dup 0 < then
+    drop 10
+
+elif dup 5 = then
+    if then 20 else 21 end
+
+elif 1 0 / then
+    drop 30
+
+else
+    drop 40
+end
+
+print
+
+if 0 then 50 print elif 0 then 60 print end
+
+if 0 then 70 elif 0 then 80 else 90 end print

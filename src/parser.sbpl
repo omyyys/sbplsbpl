@@ -2,62 +2,94 @@ include "lexer.sbpl"
 
 define PUSH_INT 'i'
 define PRINT_INT 'p'
+define OP_DUP 'd'
+define OP_DROP 'D'
+define OP_SWAP 's'
+define OP_OVER 'o'
+define OP_REACH 'r'
+define IDENT 'w'
 
 struct Instruction in
     op char
     value int64
+    word ptr@char
+    length int64
     pos Position
 end
 
-func check_depth ptr@Instruction int64 : in
-    let ins depth
-    ins Instruction.op ?? let op
-    if op PRINT_INT = then 1 else 2 end let needed
-    if depth needed >= then return end
-
-    ins Instruction.pos "type error" diagnostic
-    if op PRINT_INT = op '%' = || then
-        "operation requires " eprints needed eprint_int
-        " arguments but stack only has " eprints depth eprint_int "" eputs
-    else
-        "arithmetic operator " eprints STDERR op putc
-        " requires at least 2 elements on stack" eputs
-    end
-    1 exit
+; The typechecker and interpreter apply the same stack operations.
+func stack_inputs char : int64 in
+    let op
+    if op OP_DUP = op OP_DROP = || then 1 return end
+    if op OP_SWAP = op OP_OVER = || then 2 return end
+    if op OP_REACH = then 3 return end
+    0
 end
 
-func is_print? ptr@Token : bool in
+; sp points to the next free slot, the caller checks the input count
+func stack_op ptr@int64 char : ptr@int64 in
+    let sp op
+
+    if op OP_DUP = then
+        sp sp 1 - ?? !!
+        sp 1 + return
+
+    elif op OP_DROP = then
+        sp 1 - return
+
+    elif op OP_OVER = then
+        sp sp 2 - ?? !!
+        sp 1 + return
+
+    elif op OP_SWAP = then
+        sp 2 - ?? let a
+        sp 2 - sp 1 - ?? !!
+        sp 1 - a !!
+
+    elif op OP_REACH = then
+        sp 3 - ?? let a
+        sp 3 - sp 2 - ?? !!
+        sp 2 - sp 1 - ?? !!
+        sp 1 - a !!
+    end
+    sp
+end
+
+func word_is? ptr@Token string : bool in
+    let tok word
+    tok Token.length ?? let len
+    if len word strlen != then false return end
+    tok Token.start ?? word len memeq?
+end
+
+func parse_word ptr@Token : char in
     let tok
-    if tok Token.length ?? 5 != then false return end
-    tok Token.start ?? "print" 5 memeq?
+    if tok "print" word_is? then PRINT_INT return end
+    if tok "dup" word_is? then OP_DUP return end
+    if tok "drop" word_is? then OP_DROP return end
+    if tok "swap" word_is? then OP_SWAP return end
+    if tok "over" word_is? then OP_OVER return end
+    if tok "reach" word_is? then OP_REACH return end
+    IDENT
 end
 
 func parse ptr@Lexer ptr@Instruction : int64 in
     let lexer code
     var tok Token
-    0 0 let count depth
+    0 let count
     while lexer tok lex do
         code count + let ins
         ins Instruction.pos tok Token.pos sizeof@Position memcpy
         tok Token.start ?? let start
-        tok Token.length ?? let len
         if tok Token.kind ?? TOK_INT = then
             ins Instruction.op PUSH_INT !!
             ins Instruction.value start stoi !!
-            depth 1 + let depth
+        elif tok Token.kind ?? TOK_OP = then
+            ins Instruction.op start ?? !!
         else
-            if tok Token.kind ?? TOK_OP = then
-                ins Instruction.op start ?? !!
-            elif tok is_print? then
-                ins Instruction.op PRINT_INT !!
-            else
-                tok Token.pos "type error" diagnostic
-                "undefined symbol or function: " eprints
-                STDERR start len sys_write drop
-                "" eputs 1 exit
-            end
-            ins depth check_depth
-            depth 1 - let depth
+            ins Instruction.op tok parse_word !!
+            ins Instruction.word start !!
+            ins Instruction.length tok Token.length ?? !!
         end
         count 1 + let count
     end

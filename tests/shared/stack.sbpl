@@ -1,0 +1,8 @@
+5 dup * print
+7 8 drop print
+10 20 swap - print
+1 2 over print print print
+99 1 2 3 reach print print print print
+
+; The stack is [1, 3, 7] before reach moves 1 to the top.
+1 2 3 swap dup * over + reach drop print print

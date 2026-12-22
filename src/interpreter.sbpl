@@ -28,6 +28,8 @@ func interpret int64 ptr@Instruction ptr@int64 : in
         if op PUSH_INT = then
             sp ins Instruction.value ?? !!
             sp 1 + let sp
+        elif op stack_inputs then
+            sp op stack_op let sp
         else
             sp 1 - let sp
             if op PRINT_INT = then

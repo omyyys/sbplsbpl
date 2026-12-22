@@ -57,12 +57,49 @@ end
 
 var global_names int64
 
+func field_owner ptr@Instruction : int64 in
+    let ins
+    ins Instruction.word ?? let word
+    0 let i
+
+    while i ins Instruction.length ?? < do
+        if word i + ?? '.' = then word i find_struct return end
+        i 1 + let i
+    end
+    0
+end
+
+func check_field ptr@Instruction int64 int64 : int64 in
+    let ins stack owner
+    owner layout_for let layout
+    layout Layout.name ?? strlen 1 + let prefix
+    layout ins Instruction.word ?? prefix + ins Instruction.length ?? prefix - find_field let field
+
+    if field NULL = then ins "type error" "unknown field: " identifier_error end
+    if stack top_type owner pointer_to != then
+        ins Instruction.pos "type error" diagnostic
+        ins write_name " requires ptr@" eprints layout Layout.name ?? eputs 1 exit
+    end
+
+    ins Instruction.op OP_FIELD !!
+    ins Instruction.value field Field.offset ?? !!
+    stack pop_type field Field.kind ?? pointer_to push_type
+end
+
+func whole_struct_error ptr@Instruction string int64 : in
+    let ins message kind
+    ins Instruction.pos "type error" diagnostic message eprints kind layout_for Layout.name ?? eputs 1 exit
+end
+
 func check_instruction ptr@Instruction int64 ptr@Binding int64 : int64 in
     let ins stack bindings head
     ins Instruction.op ?? let op
     stack type_depth let depth
 
     if op IDENT = then
+        ins field_owner let owner
+        if owner then ins stack owner check_field return end
+
         bindings head ins lookup let slot
 
         if slot 0 = then bindings global_names ?? ins lookup let slot end
@@ -87,11 +124,14 @@ func check_instruction ptr@Instruction int64 ptr@Binding int64 : int64 in
 
     elif op CAST_INT = then
         if depth 0 = then ins "int64 cast requires value on stack" type_error end
+        if stack top_type TYPE_FLOAT64 = then ins "float64 conversions are not implemented" type_error end
 
         stack pop_type TYPE_INT64 push_type return
 
     elif op CAST_CHAR = then
-        if depth 0 = stack top_type pointer_type? || then ins "char cast requires int64 on stack" type_error end
+        if stack top_type TYPE_INT64 != stack top_type TYPE_CHAR != && then
+            ins "char cast requires int64 on stack" type_error
+        end
 
         stack pop_type TYPE_CHAR push_type return
 
@@ -107,6 +147,7 @@ func check_instruction ptr@Instruction int64 ptr@Binding int64 : int64 in
         if stack top_type pointer_type? ! then ins "?? requires ptr@T on stack" type_error end
 
         stack top_type pointee let kind
+        if kind struct_type? then ins "cannot load whole struct " kind whole_struct_error end
         if kind TYPE_ANY = then ins "cannot dereference ptr@any (cast to a concrete ptr@T first)" type_error end
 
         ins Instruction.value kind type_size !!
@@ -117,6 +158,7 @@ func check_instruction ptr@Instruction int64 ptr@Binding int64 : int64 in
         rest top_type let target
 
         if target pointer_type? ! then ins "!! requires (value, ptr@value_type) on stack" type_error end
+        if target pointee struct_type? then ins "cannot store whole struct " target pointee whole_struct_error end
         if target pointee TYPE_ANY = then ins "cannot store through ptr@any (cast ptr to ptr@T first)" type_error end
 
         if target pointee stack top_type != then
@@ -262,6 +304,7 @@ func check_storage ptr@Binding int64 ptr@Instruction int64 ptr@Function : int64 
     bindings head name index kind pointer_to fn bind_name let head
 
     kind type_size let width
+    if kind struct_type? n MAX_LAYOUT_SIZE width / > && then ins "invalid allocation size" type_error end
     name Instruction.value if n MAX_OBJECT_SIZE width / > then 0 else n width * end !!
     head
 end

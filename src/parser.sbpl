@@ -3,6 +3,7 @@ include "lexer.sbpl"
 define TYPE_INT64 1
 define TYPE_CHAR 2
 define TYPE_ANY 3
+define TYPE_FLOAT64 4
 
 ; The low 32 bits identify the base type, the high 32 count pointer layers.
 define POINTER_STEP 4294967296
@@ -17,6 +18,9 @@ define OP_ENVP 'P'
 define OFFSET_PTR 'U'
 define REVERSE_OFFSET_PTR 'H'
 
+define OP_STRUCT 'j'
+define OP_SIZEOF 'm'
+define OP_FIELD 'e'
 define OP_FUNC 'f'
 define OP_IN 'n'
 define OP_RETURN 'q'
@@ -112,6 +116,8 @@ func parse_word ptr@Token : char in
     if tok "argv" word_is? then OP_ARGV return end
     if tok "envp" word_is? then OP_ENVP return end
 
+    if tok "struct" word_is? then OP_STRUCT return end
+
     if tok "func" word_is? then OP_FUNC return end
 
     if tok "in" word_is? then OP_IN return end
@@ -123,6 +129,10 @@ func parse_word ptr@Token : char in
     if tok "int64" word_is? then CAST_INT return end
 
     if tok pointer_word? then CAST_PTR return end
+
+    if tok Token.length ?? 7 >= then
+        if tok Token.start ?? "sizeof@" 7 memeq? then OP_SIZEOF return end
+    end
 
     if tok "let" word_is? then OP_LET return end
 
@@ -201,6 +211,28 @@ func same_word? ptr@Instruction ptr@Instruction : bool in
     a Instruction.word ?? b Instruction.word ?? len memeq?
 end
 
+include "structs.sbpl"
+
+func check_name ptr@Token : in
+    let tok
+    if tok Token.kind ?? TOK_WORD != tok parse_word IDENT != || tok "float64" word_is? || then
+        tok Token.pos "expected identifier" lexer_error
+    end
+end
+
+func expect_name ptr@Lexer ptr@Token : in
+    let lexer tok
+    if lexer tok next_token ! then lexer Lexer.pos "expected identifier" lexer_error end
+    tok check_name
+end
+
+func expect_type ptr@Lexer ptr@Token : in
+    let lexer tok
+    if lexer tok next_token ! then lexer Lexer.pos "expected type" lexer_error end
+    if tok Token.kind ?? TOK_WORD != then tok Token.pos "expected type" lexer_error end
+    if tok parse_word keyword_token NULL != then tok Token.pos "expected type" lexer_error end
+end
+
 func parse_type ptr@Token : int64 in
     let tok
     var base Token
@@ -220,21 +252,15 @@ func parse_type ptr@Token : int64 in
 
     if base "any" word_is? then layers TYPE_ANY + return end
 
-    tok Token.pos "error" diagnostic "unknown type: " eprints
-    STDERR tok Token.start ?? tok Token.length ?? sys_write drop
-    "" eputs 1 exit
-    0
+    if base "float64" word_is? then layers TYPE_FLOAT64 + return end
+
+    tok tok Token.length ?? base Token.length ?? - struct_id layers +
 end
 
 func parse_signature ptr@Lexer ptr@Instruction int64 : in
     let lexer ins start
     var tok Token
-
-    if lexer tok next_token ! then lexer Lexer.pos "expected identifier" lexer_error end
-
-    if tok Token.kind ?? TOK_WORD != tok parse_word IDENT != || then
-        tok Token.pos "expected identifier" lexer_error
-    end
+    lexer tok expect_name
 
     ins Instruction.word tok Token.start ?? !!
     ins Instruction.length tok Token.length ?? !!
@@ -293,6 +319,11 @@ func parse_signature ptr@Lexer ptr@Instruction int64 : in
                 tok Token.pos "function signatures cannot use 'any' (use ptr@any or a concrete type)" lexer_error
             end
 
+            if kind struct_type? then
+                kind layout_for Layout.signature let pos
+                if pos Position.line ?? 0 = then pos tok Token.pos sizeof@Position memcpy end
+            end
+
             signature_types signature_size ?? + kind !!
             signature_size dup ?? 1 + !!
 
@@ -338,6 +369,7 @@ func keyword_token char : string in
     elif op OP_WHILE = then "TokWhile"
     elif op OP_DO = then "TokDo"
     elif op OP_END = then "TokEnd"
+    elif op OP_STRUCT = then "TokStruct"
     elif op OP_FUNC = then "TokFunc"
     elif op OP_IN = then "TokIn"
     elif op OP_RETURN = then "TokReturn"
@@ -446,6 +478,7 @@ func read_instruction ptr@Token ptr@Instruction : in
         else
             ins Instruction.op tok parse_word !!
             if ins Instruction.op ?? CAST_PTR = then ins Instruction.value tok parse_type !! end
+            if ins Instruction.op ?? OP_SIZEOF = then ins Instruction.value tok 7 struct_id !! end
         end
 
         ins Instruction.word start !!
@@ -458,15 +491,10 @@ func parse_storage ptr@Lexer ptr@Instruction : int64 in
     var tok Token
     ins 1 + let name
 
-    if lexer tok next_token ! then lexer Lexer.pos "expected identifier" lexer_error end
-    if tok Token.kind ?? TOK_WORD != tok parse_word IDENT != || then
-        tok Token.pos "expected identifier" lexer_error
-    end
+    lexer tok expect_name
     tok name read_instruction
 
-    if lexer tok next_token ! then lexer Lexer.pos "expected type" lexer_error end
-    if tok Token.kind ?? TOK_WORD != then tok Token.pos "expected type" lexer_error end
-    if tok parse_word keyword_token NULL != then tok Token.pos "expected type" lexer_error end
+    lexer tok expect_type
     name Instruction.value tok parse_type !!
 
     1 let n
@@ -515,9 +543,12 @@ func parse ptr@Lexer ptr@Instruction : int64 in
 
         ins Instruction.op ?? let op
 
-        if op OP_FUNC = then
-            if active top 0 >= || then ins unexpected_keyword end
+        if op OP_STRUCT = op OP_FUNC = || active top 0 >= || && then ins unexpected_keyword end
 
+        if op OP_STRUCT = then
+            lexer parse_struct
+
+        elif op OP_FUNC = then
             lexer ins count parse_signature
             function_count ?? let active
 
@@ -540,7 +571,7 @@ func parse ptr@Lexer ptr@Instruction : int64 in
             code count top tok Token.newline ?? link_branch let top
         end
 
-        count 1 + let count
+        if op OP_STRUCT != then count 1 + let count end
     end
 
     if top 0 >= then
@@ -556,5 +587,6 @@ func parse ptr@Lexer ptr@Instruction : int64 in
 
     if active then lexer Lexer.pos "unexpected token in expression: TokEOF" lexer_error end
 
+    code count resolve_layouts
     count
 end

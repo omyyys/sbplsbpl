@@ -1,0 +1,38 @@
+func link ptr@Node ptr@List : ptr@Node in
+    let node list
+    node Node.owner list !!
+    node Node.next list List.head ?? !!
+    list List.head node !!
+    node
+end
+
+struct Node in
+    value int64
+    next ptr@Node
+    owner ptr@List
+end
+
+struct List in head ptr@Node end
+
+func test : in
+    var list List
+    list List.head 0 ptr@Node !!
+    declare nodes Node 3
+    nodes 2 + nodes - print
+    2 nodes + 1 - nodes - print
+    1 nodes 2 + - nodes - print
+
+    nodes list link Node.value 10 !!
+    nodes 2 + list link Node.value 20 !!
+    list List.head ?? let node
+    node Node.owner ?? list = print
+
+    0
+    while node 0 ptr@any != do
+        node Node.value ?? +
+        node Node.next ?? let node
+    end
+    print
+end
+
+test

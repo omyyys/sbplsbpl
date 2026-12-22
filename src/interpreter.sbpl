@@ -218,6 +218,9 @@ func interpret int64 ptr@Instruction ptr@int64 ptr@Binding : in
         elif op CAST_CHAR = then
             sp 1 - dup ?? 255 & !!
 
+        elif op OP_FIELD = then
+            sp 1 - dup ?? ins Instruction.value ?? + !!
+
         elif op OP_READ = then
             sp 1 - let slot
             slot ?? ins memory_address let p

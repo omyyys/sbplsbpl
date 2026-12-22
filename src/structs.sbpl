@@ -1,0 +1,246 @@
+define TYPE_STRUCT 16
+define MAX_LAYOUT_SIZE 9223372036854775800
+
+struct Field in
+    name string
+    kind int64
+    offset int64
+end
+
+struct Layout in
+    name string
+    first Token
+    pos Position
+    signature Position
+    parent ptr@Layout
+    fields ptr@Field
+    count int64
+    alignment int64
+    size int64
+end
+
+declare layouts Layout LIMIT
+declare fields Field LIMIT
+var layout_count int64
+var field_count int64
+
+func struct_type? int64 : bool in
+    let kind
+    kind TYPE_STRUCT >= kind pointer_type? ! &&
+end
+
+func layout_for int64 : ptr@Layout in TYPE_STRUCT - layouts + end
+
+func type_size int64 : int64 in
+    let kind
+    if kind struct_type? then kind layout_for Layout.size ?? return end
+    if kind TYPE_CHAR = kind TYPE_ANY = || then 1 else 8 end
+end
+
+func find_struct string int64 : int64 in
+    let text len
+    0 let i
+    while i layout_count ?? < do
+        layouts i + Layout.name ?? let name
+        if len name strlen = then
+            if text name len memeq? then TYPE_STRUCT i + return end
+        end
+        i 1 + let i
+    end
+    0
+end
+
+; References and definitions share one type ID, even before the layout is known.
+func struct_id ptr@Token int64 : int64 in
+    let tok prefix
+    tok Token.start ?? prefix + let text
+    tok Token.length ?? prefix - let len
+    text len find_struct let kind
+    if kind then kind return end
+
+    layout_count ?? let i
+    layouts i + let layout
+    layout Layout.name text len copy_text !!
+    layout Layout.first tok sizeof@Token memcpy
+    layout_count i 1 + !!
+    TYPE_STRUCT i +
+end
+
+func find_field ptr@Layout string int64 : ptr@Field in
+    let layout text len
+    layout Layout.fields ?? let field
+    field layout Layout.count ?? + let last
+
+    while field last < do
+        field Field.name ?? let name
+        if len name strlen = then
+            if text name len memeq? then field return end
+        end
+        field 1 + let field
+    end
+    NULL ptr@Field
+end
+
+func struct_error ptr@Position string string : in
+    let pos message name
+    pos "error" diagnostic message eprints name eputs 1 exit
+end
+
+func parse_struct ptr@Lexer : in
+    let lexer
+    var tok Token
+    lexer tok expect_name
+    tok 0 struct_id layout_for let layout
+    layout Layout.name ?? let name
+    if name "any" streq? name '.' strcontains? || name '@' strcontains? || then
+        tok Token.pos "invalid struct name: " name struct_error
+    end
+    if layout Layout.fields ?? NULL != then
+        tok Token.pos "duplicate struct: " name struct_error
+    end
+    layout Layout.pos tok Token.pos sizeof@Position memcpy
+    layout Layout.fields fields field_count ?? + !!
+
+    if lexer tok lex ! then lexer Lexer.pos "expected TokIn but got TokEOF" lexer_error end
+    if tok Token.kind ?? TOK_WORD != tok "in" word_is? ! || then
+        tok Token.pos "error" diagnostic "expected TokIn but got " eprints
+        if tok Token.kind ?? TOK_WORD = then
+            tok parse_word let op
+            if op keyword_token NULL != then op keyword_token eputs 1 exit end
+            if op IDENT = then "TokIdent" else "TokStdop" end eprints
+            " \"" eprints
+            STDERR tok Token.start ?? tok Token.length ?? sys_write drop
+            "\"" eputs 1 exit
+        end
+        if tok Token.kind ?? TOK_INT = then "TokIntLit " eprints tok Token.start ?? stoi eprint_int "" eputs 1 exit end
+        if tok Token.op ?? ':' = then "TokColon" eputs 1 exit end
+        "unexpected token" eputs 1 exit
+    end
+
+    while lexer tok lex do
+        if tok Token.kind ?? TOK_WORD = tok "end" word_is? && then
+            if layout Layout.count ?? 0 = then
+                layout Layout.pos "struct must have at least one field" lexer_error
+            end
+            return
+        end
+
+        tok check_name
+        tok Token.start ?? let text
+        tok Token.length ?? let len
+        layout text len find_field let previous
+        if previous NULL != then
+            tok Token.pos "duplicate field: " previous Field.name ?? struct_error
+        end
+
+        fields field_count ?? + let field
+        field Field.name text len copy_text !!
+        lexer tok expect_type
+        tok parse_type let kind
+        if kind TYPE_ANY = then tok Token.pos "field type cannot be any (use ptr@any)" lexer_error end
+
+        field Field.kind kind !!
+        field_count dup ?? 1 + !!
+        layout Layout.count dup ?? 1 + !!
+    end
+
+    lexer Lexer.pos "expected identifier" lexer_error
+end
+
+func align_size int64 int64 : int64 in
+    let size alignment
+    size alignment 1 - + 0 alignment - &
+end
+
+func report_cycle ptr@Layout ptr@Layout : in
+    let start current
+    start let first
+    while current start != do
+        current Layout.name ?? let a
+        first Layout.name ?? let b
+        while a ?? b ?? = do
+            a 1 + let a
+            b 1 + let b
+        end
+        if a ?? b ?? < then current let first end
+        current Layout.parent ?? let current
+    end
+    first Layout.pos "recursive by-value struct: " first Layout.name ?? struct_error
+end
+
+func build_layout ptr@Layout ptr@Layout : in
+    let layout parent
+    if layout Layout.size ?? -1 = then layout parent report_cycle end
+    if layout Layout.size ?? then return end
+
+    layout Layout.parent parent !!
+    layout Layout.size -1 !!
+    1 let alignment
+    0 let size
+    0 let i
+    while i layout Layout.count ?? < do
+        layout Layout.fields ?? i + let field
+        field Field.kind ?? let kind
+        if kind struct_type? then
+            kind layout_for let nested
+            nested layout build_layout
+            nested Layout.alignment ??
+        else
+            kind type_size
+        end let a
+
+        if a alignment > then a let alignment end
+        size a align_size let offset
+        field Field.offset offset !!
+
+        kind type_size let width
+        if offset MAX_LAYOUT_SIZE width - > then
+            layout Layout.pos "struct too large: " layout Layout.name ?? struct_error
+        end
+        offset width + let size
+        i 1 + let i
+    end
+
+    layout Layout.alignment alignment !!
+    layout Layout.size size alignment align_size !!
+end
+
+func resolve_layouts ptr@Instruction int64 : in
+    let code count
+    if layout_count ?? 0 = then return end
+
+    0 let i
+    while i layout_count ?? < do
+        layouts i + let layout
+        if layout Layout.fields ?? NULL = then
+            layout Layout.first let tok
+            if tok parse_word OP_SIZEOF = then
+                tok Token.pos "unknown struct: " layout Layout.name ?? struct_error
+            end
+            tok Token.pos "error" diagnostic "unknown type: " eprints
+            STDERR tok Token.start ?? tok Token.length ?? sys_write drop
+            "" eputs 1 exit
+        end
+        if layout Layout.signature Position.line ?? then
+            layout Layout.signature "error" diagnostic "struct " eprints
+            layout Layout.name ?? eprints " must be passed by pointer" eputs 1 exit
+        end
+        i 1 + let i
+    end
+
+    0 let i
+    while i layout_count ?? < do
+        layouts i + NULL ptr@Layout build_layout
+        i 1 + let i
+    end
+
+    0 let i
+    while i count < do
+        code i + let ins
+        if ins Instruction.op ?? OP_SIZEOF = then
+            ins Instruction.op PUSH_INT !!
+            ins Instruction.value dup ?? type_size !!
+        end
+        i 1 + let i
+    end
+end

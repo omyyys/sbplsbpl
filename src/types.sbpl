@@ -51,7 +51,9 @@ func print_type int64 : in
         kind pointee let kind
     end
 
-    if kind TYPE_CHAR = then "char"
+    if kind struct_type? then kind layout_for Layout.name ??
+    elif kind TYPE_FLOAT64 = then "float64"
+    elif kind TYPE_CHAR = then "char"
     elif kind TYPE_ANY = then "any"
     else "int64" end eprints
 end
@@ -64,13 +66,16 @@ func print_constructor int64 : in
         "TPtr " eprints
         kind pointee let kind
 
-        if kind pointer_type? then
+        if kind pointer_type? kind struct_type? || then
             "(" eprints
             brackets 1 + let brackets
         end
     end
 
-    if kind TYPE_CHAR = then "TChar"
+    if kind struct_type? then
+        "TStruct \"" eprints kind layout_for Layout.name ?? eprints "\""
+    elif kind TYPE_FLOAT64 = then "TFloat64"
+    elif kind TYPE_CHAR = then "TChar"
     elif kind TYPE_ANY = then "TAny"
     else "TInt64" end eprints
 
@@ -130,11 +135,6 @@ func comparison? char : bool in
     "=<>" op strcontains? op OP_NE = || op OP_LE = || op OP_GE = ||
 end
 
-func type_size int64 : int64 in
-    let kind
-    if kind TYPE_CHAR = kind TYPE_ANY = || then 1 else 8 end
-end
-
 func compatible? int64 int64 : bool in
     let a b
 
@@ -159,6 +159,8 @@ end
 func binary_type ptr@Instruction int64 int64 : int64 in
     let ins a b
     ins Instruction.op ?? let op
+
+    if a TYPE_FLOAT64 = b TYPE_FLOAT64 = || then ins "float64 operators are not implemented" type_error end
 
     if op comparison? then
         if a pointer_type? b pointer_type? && then

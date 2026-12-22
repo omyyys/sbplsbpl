@@ -6,37 +6,59 @@ define PRINT_INT 'p'
 struct Instruction in
     op char
     value int64
+    pos Position
 end
 
-func parse string ptr@Instruction : int64 in
-    let p code
+func check_depth ptr@Instruction int64 : in
+    let ins depth
+    ins Instruction.op ?? let op
+    if op PRINT_INT = then 1 else 2 end let needed
+    if depth needed >= then return end
+
+    ins Instruction.pos "type error" diagnostic
+    if op PRINT_INT = op '%' = || then
+        "operation requires " eprints needed eprint_int
+        " arguments but stack only has " eprints depth eprint_int "" eputs
+    else
+        "arithmetic operator " eprints STDERR op putc
+        " requires at least 2 elements on stack" eputs
+    end
+    1 exit
+end
+
+func is_print? ptr@Token : bool in
+    let tok
+    if tok Token.length ?? 5 != then false return end
+    tok Token.start ?? "print" 5 memeq?
+end
+
+func parse ptr@Lexer ptr@Instruction : int64 in
+    let lexer code
+    var tok Token
     0 0 let count depth
-    while p ?? do
-        p lex let start next
-        if start next = then count return end
+    while lexer tok lex do
         code count + let ins
-        start ?? let c
-        if c isdigit? c '-' = next start - 1 > && || then
+        ins Instruction.pos tok Token.pos sizeof@Position memcpy
+        tok Token.start ?? let start
+        tok Token.length ?? let len
+        if tok Token.kind ?? TOK_INT = then
             ins Instruction.op PUSH_INT !!
             ins Instruction.value start stoi !!
             depth 1 + let depth
-
-        elif "+-*/%" c strcontains? then
-            if depth 2 < then "stack underflow" eputs 1 exit end
-            ins Instruction.op c !!
-            depth 1 - let depth
-
-        elif next start - 5 = then
-            if start "print" 5 memeq? ! then "unknown word" eputs 1 exit end
-            if depth 1 < then "stack underflow" eputs 1 exit end
-            ins Instruction.op PRINT_INT !!
-            depth 1 - let depth
-
         else
-            "unexpected token" eputs 1 exit
+            if tok Token.kind ?? TOK_OP = then
+                ins Instruction.op start ?? !!
+            elif tok is_print? then
+                ins Instruction.op PRINT_INT !!
+            else
+                tok Token.pos "type error" diagnostic
+                "undefined symbol or function: " eprints
+                STDERR start len sys_write drop
+                "" eputs 1 exit
+            end
+            ins depth check_depth
+            depth 1 - let depth
         end
-
-        next let p
         count 1 + let count
     end
     count

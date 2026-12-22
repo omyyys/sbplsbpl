@@ -1,27 +1,95 @@
-include "stdio.sbpl"
+include "diagnostics.sbpl"
 
-; Return the start and end of the next token, empty span means EOF
-func lex string : string string in
-    let p
-    while p ?? isspace? p ?? '\r' = || p ?? ';' = || do
-        if p ?? ';' = then
-            while p ?? '\n' != p ?? 0 != && do p 1 + let p end
+struct Lexer in
+    cursor ptr@char
+    limit ptr@char
+    pos Position
+end
+
+define TOK_INT 1
+define TOK_WORD 2
+define TOK_OP 3
+
+struct Token in
+    kind int64
+    start ptr@char
+    length int64
+    pos Position
+end
+
+func init_lexer ptr@Lexer string string int64 : in
+    let lexer file source size
+    lexer Lexer.cursor source !!
+    lexer Lexer.limit source size + !!
+    lexer Lexer.pos Position.file file !!
+    lexer Lexer.pos Position.line 1 !!
+    lexer Lexer.pos Position.col 1 !!
+end
+
+func current ptr@Lexer : char in Lexer.cursor ?? ?? end
+
+func advance ptr@Lexer : in
+    let lexer
+    lexer Lexer.pos let pos
+    lexer current let c
+    if c '\n' = then
+        pos Position.line dup ?? 1 + !!
+        pos Position.col 1 !!
+    elif c int64 192 & 128 != then
+        ; UTF-8 continuation bytes do not start a new column.
+        pos Position.col dup ?? 1 + !!
+    end
+    lexer Lexer.cursor dup ?? 1 + !!
+end
+
+func word_char? char : bool in
+    let c
+    c isalpha? c isdigit? || "_&?!$()@.+-/*" c strcontains? ||
+end
+
+func skip_space ptr@Lexer : in
+    let lexer
+    while lexer current 0 != do
+        lexer current let c
+        if c ';' = then
+            while lexer current '\n' != lexer current 0 != && do lexer advance end
+        elif c isspace? c '\r' = || then
+            lexer advance
         else
-            p 1 + let p
+            return
         end
     end
+end
 
-    p
-    if p ?? 0 = then p return end
-    if p ?? isdigit? p ?? '-' = p 1 + ?? isdigit? && || then
-        if p ?? '-' = then p 1 + let p end
-        while p ?? isdigit? do p 1 + let p end
-    elif p ?? isalpha? then
-        while p ?? isalpha? p ?? isdigit? || p ?? "_&?!$()@.+-/*" swap strcontains? || do
-            p 1 + let p
-        end
+; The source has a trailing zero. Only the byte at limit is EOF.
+func lex ptr@Lexer ptr@Token : bool in
+    let lexer tok
+    lexer skip_space
+    lexer Lexer.cursor ?? let start
+    if start lexer Lexer.limit ?? = then false return end
+
+    tok Token.start start !!
+    tok Token.pos lexer Lexer.pos sizeof@Position memcpy
+    start ?? let c
+    if c isdigit? c '-' = start 1 + ?? isdigit? && || then
+        tok Token.kind TOK_INT !!
+        if c '-' = then lexer advance end
+        while lexer current isdigit? do lexer advance end
+    elif c isalpha? c '_' = || then
+        tok Token.kind TOK_WORD !!
+        while lexer current word_char? do lexer advance end
+    elif "+-*/%" c strcontains? then
+        tok Token.kind TOK_OP !!
+        lexer advance
     else
-        p 1 + let p
+        tok Token.pos "error" diagnostic
+        if c 0 = then "invalid source byte" eputs 1 exit end
+        "unexpected character " eprints
+        lexer advance
+        while lexer current int64 192 & 128 = do lexer advance end
+        STDERR start lexer Lexer.cursor ?? start - sys_write drop
+        "" eputs 1 exit
     end
-    p
+    tok Token.length lexer Lexer.cursor ?? start - !!
+    true
 end

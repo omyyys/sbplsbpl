@@ -1,0 +1,33 @@
+include "stdio.sbpl"
+
+struct Position in
+    file ptr@char
+    line int64
+    col int64
+end
+
+func eprint_int int64 : in
+    declare buf char 24
+    buf itos10
+    buf eprints
+end
+
+func file_error string string : in
+    let file message
+    file eprints ": error: " eprints message eputs
+    1 exit
+end
+
+func diagnostic ptr@Position string : in
+    let pos kind
+    pos Position.file ?? eprints ":" eprints
+    pos Position.line ?? eprint_int ":" eprints
+    pos Position.col ?? eprint_int ": " eprints
+    kind eprints ": " eprints
+end
+
+func runtime_error ptr@Position string : in
+    let pos message
+    pos "runtime error" diagnostic message eputs
+    1 exit
+end

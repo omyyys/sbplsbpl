@@ -7,7 +7,16 @@ define OP_DROP 'D'
 define OP_SWAP 's'
 define OP_OVER 'o'
 define OP_REACH 'r'
+define OP_LET 'b'
 define IDENT 'w'
+define OP_IF 'I'
+define OP_THEN 'T'
+define OP_ELIF 'F'
+define OP_ELSE 'E'
+define OP_END 'X'
+define OP_WHILE 'W'
+define OP_DO 'B'
+define OP_LOOP 'J'
 
 struct Instruction in
     op char
@@ -17,12 +26,15 @@ struct Instruction in
     pos Position
 end
 
-; The typechecker and interpreter apply the same stack operations.
 func stack_inputs char : int64 in
     let op
+
     if op OP_DUP = op OP_DROP = || then 1 return end
+
     if op OP_SWAP = op OP_OVER = || then 2 return end
+
     if op OP_REACH = then 3 return end
+
     0
 end
 
@@ -52,46 +64,212 @@ func stack_op ptr@int64 char : ptr@int64 in
         sp 2 - sp 1 - ?? !!
         sp 1 - a !!
     end
+
     sp
 end
 
 func word_is? ptr@Token string : bool in
     let tok word
     tok Token.length ?? let len
+
     if len word strlen != then false return end
+
     tok Token.start ?? word len memeq?
 end
 
 func parse_word ptr@Token : char in
     let tok
+
+    if tok "let" word_is? then OP_LET return end
+
+    if tok "if" word_is? then OP_IF return end
+
+    if tok "then" word_is? then OP_THEN return end
+
+    if tok "elif" word_is? then OP_ELIF return end
+
+    if tok "else" word_is? then OP_ELSE return end
+
+    if tok "end" word_is? then OP_END return end
+
+    if tok "while" word_is? then OP_WHILE return end
+
+    if tok "do" word_is? then OP_DO return end
+
     if tok "print" word_is? then PRINT_INT return end
+
     if tok "dup" word_is? then OP_DUP return end
+
     if tok "drop" word_is? then OP_DROP return end
+
     if tok "swap" word_is? then OP_SWAP return end
+
     if tok "over" word_is? then OP_OVER return end
+
     if tok "reach" word_is? then OP_REACH return end
+
     IDENT
+end
+
+func identifier_error ptr@Instruction string string : in
+    let ins kind message
+    ins Instruction.pos kind diagnostic message eprints
+    STDERR ins Instruction.word ?? ins Instruction.length ?? sys_write drop
+    "" eputs 1 exit
+end
+
+func parse_error ptr@Instruction string : in
+    let ins message
+    ins Instruction.pos "error" diagnostic message eputs 1 exit
+end
+
+; Unclosed keywords link backwards until end replaces the links with jump targets
+func close_if ptr@Instruction int64 int64 : int64 in
+    let code top finish
+    finish let next
+
+    while code top + Instruction.op ?? OP_IF != do
+        code top + let ins
+        ins Instruction.value ?? let previous
+
+        if ins Instruction.op ?? OP_THEN = then
+            ins Instruction.value next !!
+
+        else
+            ins Instruction.value finish !!
+        end
+
+        top let next
+        previous let top
+    end
+
+    code top + Instruction.value ??
+end
+
+func starts_condition? char : bool in
+    let op
+    op OP_IF = op OP_ELIF = || op OP_WHILE = ||
+end
+
+func link_branch ptr@Instruction int64 int64 : int64 in
+    let code i top
+    code i + let ins
+    ins Instruction.op ?? let op
+    '\0' let open_op
+
+    if top 0 >= then
+        code top + let opening
+        opening Instruction.op ?? let open_op
+
+        if open_op starts_condition? then
+            if opening Instruction.pos Position.line ?? ins Instruction.pos Position.line ?? != then
+                if open_op OP_WHILE = then opening "expected do on the same line" parse_error end
+
+                opening "expected then on the same line" parse_error
+            end
+
+            if op OP_LET = then ins "unexpected token in expression: TokLet" parse_error end
+
+            if op starts_condition? op OP_ELSE = || op OP_END = || then
+                if open_op OP_WHILE = then ins "expected do" parse_error end
+
+                ins "expected then" parse_error
+            end
+        end
+    end
+
+    if op OP_THEN = then
+        if open_op OP_IF != open_op OP_ELIF != && then ins "unexpected then" parse_error end
+
+    elif op OP_DO = then
+        if open_op OP_WHILE != then ins "unexpected do" parse_error end
+
+    elif op OP_ELIF = then
+        if open_op OP_THEN != then ins "unexpected elif" parse_error end
+
+    elif op OP_ELSE = then
+        if open_op OP_THEN != then ins "unexpected else" parse_error end
+
+    elif op OP_END = then
+        if top 0 < then ins "unexpected end" parse_error end
+
+        if open_op OP_DO = then
+            code top + let marker
+            marker Instruction.value ?? let start
+            marker Instruction.value i !!
+            ins Instruction.op OP_LOOP !!
+            ins Instruction.value start !!
+            code start + Instruction.value ?? return
+        end
+
+        code top i close_if return
+
+    elif op OP_IF != op OP_WHILE != && then
+        top return
+    end
+
+    ins Instruction.value top !!
+    i
 end
 
 func parse ptr@Lexer ptr@Instruction : int64 in
     let lexer code
     var tok Token
     0 let count
+    -1 let top
+    -1 let binding
+
     while lexer tok lex do
         code count + let ins
         ins Instruction.pos tok Token.pos sizeof@Position memcpy
         tok Token.start ?? let start
+
         if tok Token.kind ?? TOK_INT = then
             ins Instruction.op PUSH_INT !!
             ins Instruction.value start stoi !!
-        elif tok Token.kind ?? TOK_OP = then
-            ins Instruction.op start ?? !!
+
         else
-            ins Instruction.op tok parse_word !!
+            if tok Token.kind ?? TOK_OP = then
+                ins Instruction.op tok Token.op ?? !!
+
+            else
+                ins Instruction.op tok parse_word !!
+            end
+
             ins Instruction.word start !!
             ins Instruction.length tok Token.length ?? !!
         end
+
+        if binding 0 >= then
+            code binding + let keyword
+
+            if ins Instruction.op ?? IDENT = ins Instruction.pos Position.line ?? keyword Instruction.pos Position.line ?? = && then
+                keyword Instruction.value dup ?? 1 + !!
+
+            else
+                -1 let binding
+            end
+        end
+
+        if ins Instruction.op ?? OP_LET = then
+            count let binding
+            ins Instruction.value 0 !!
+        end
+
+        code count top link_branch let top
         count 1 + let count
     end
+
+    if top 0 >= then
+        code top + let opening
+        opening Instruction.op ?? let op
+
+        if op OP_WHILE = then opening "expected do" parse_error end
+
+        if op OP_IF = op OP_ELIF = || then opening "expected then" parse_error end
+
+        opening "expected end" parse_error
+    end
+
     count
 end

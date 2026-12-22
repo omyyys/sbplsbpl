@@ -7,29 +7,39 @@ define LIMIT 65536
 declare source char LIMIT 1 +
 declare program Instruction LIMIT
 declare types int64 LIMIT
+declare branches Branch LIMIT
+declare bindings Binding LIMIT
 declare stack int64 LIMIT
 
 func read_source string : int64 in
     let file
     file fopenr let fd
+
     if fd 0 < then file "cannot open input" file_error end
+
     0 let size
 
     1 let n
+
     while n 0 > do
         fd source size + LIMIT 1 + size - fread let n
+
         if n 0 < then file "cannot read input" file_error end
+
         size n + let size
+
         if size LIMIT > then file "input exceeds 64 KiB" file_error end
     end
+
     source size + '\0' !!
     size
 end
 
 if argc 2 != then "usage: sbplsbpl FILE" eputs 1 exit end
+
 var lexer Lexer
 argv 1 + ?? let file
 lexer file source file read_source init_lexer
 lexer program parse let count
-count program types typecheck
-count program stack interpret
+count program types branches bindings typecheck
+count program stack bindings interpret

@@ -1,0 +1,3 @@
+1:13: type error: if/else branches have different stack effects
+  then: [int64]
+  else: [int64, int64]

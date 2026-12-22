@@ -1,43 +1,135 @@
-include "parser.sbpl"
+include "typecheck.sbpl"
 
 define __SBPL_SBPL_OVERFLOW__ -9223372036854775808
 
-func arithmetic int64 int64 ptr@Instruction : int64 in
+func binary_op int64 int64 ptr@Instruction : int64 in
     let a b ins
     ins Instruction.op ?? let op
+
     if op '+' = then a b + return end
+
     if op '-' = then a b - return end
+
     if op '*' = then a b * return end
+
+    if op '=' = then a b = return end
+
+    if op OP_NE = then a b != return end
+
+    if op '<' = then a b < return end
+
+    if op OP_LE = then a b <= return end
+
+    if op '>' = then a b > return end
+
+    if op OP_GE = then a b >= return end
+
+    if op OP_AND = then a b && return end
+
+    if op OP_OR = then a b || return end
+
+    if op '&' = then a b & return end
+
+    if op '|' = then a b | return end
+
+    if op OP_SHL = then a b << return end
+
+    if op OP_SHR = then a b >> return end
+
     if b 0 = then
         if op '%' = then "remainder by zero" else "division by zero" end
+
         ins Instruction.pos swap runtime_error
     end
 
     if a __SBPL_SBPL_OVERFLOW__ = b -1 = && then
         ins Instruction.pos "signed division overflow" runtime_error
     end
+
     if op '/' = then a b / else a b % end
 end
 
-func interpret int64 ptr@Instruction ptr@int64 : in
-    let count code sp
+func binding_slot ptr@Binding int64 : ptr@Binding in
+    let bindings slot
+
+    while bindings slot + Binding.slot ?? slot != do
+        bindings slot + Binding.slot ?? let slot
+    end
+
+    bindings slot +
+end
+
+func interpret int64 ptr@Instruction ptr@int64 ptr@Binding : in
+    let count code sp bindings
     0 let i
+
     while i count < do
         code i + let ins
         ins Instruction.op ?? let op
-        if op PUSH_INT = then
+
+        if op OP_THEN = op OP_DO = || then
+            sp 1 - let sp
+
+            if sp ?? 0 = then ins Instruction.value ?? let i end
+
+        elif op OP_IF = then
+            ; A previous iteration may have taken a different path.
+            ins Instruction.value ?? let head
+
+            while head i > do
+                bindings head binding_slot Binding.initialized false !!
+                bindings head + Binding.previous ?? let head
+            end
+
+        elif op OP_ELIF = op OP_ELSE = || op OP_LOOP = || then
+            ins Instruction.value ?? let i
+
+        elif op PUSH_INT = then
             sp ins Instruction.value ?? !!
             sp 1 + let sp
+
+        elif op OP_LET = then
+            ins Instruction.value ?? let n
+            i n + let i
+
+            while n do
+                bindings ins n + Instruction.value ?? binding_slot let entry
+                sp 1 - let sp
+                entry Binding.value sp ?? !!
+                entry Binding.initialized true !!
+                n 1 - let n
+            end
+
+        elif op IDENT = then
+            bindings ins Instruction.value ?? binding_slot let entry
+
+            if entry Binding.initialized ?? ! then
+                ins "runtime error" "unknown identifier or function: " identifier_error
+            end
+
+            sp entry Binding.value ?? !!
+            sp 1 + let sp
+
         elif op stack_inputs then
             sp op stack_op let sp
-        else
+
+        elif op '!' = then
+            sp 1 - dup ?? ! !!
+
+        elif op '~' = then
+            sp 1 - dup ?? ~ !!
+
+        elif op OP_END != op OP_WHILE != && then
             sp 1 - let sp
+
             if op PRINT_INT = then
                 sp ?? print
+
             else
-                sp 1 - dup ?? sp ?? ins arithmetic !!
+                sp 1 - dup ?? sp ?? ins binary_op !!
             end
         end
+
         i 1 + let i
     end
 end

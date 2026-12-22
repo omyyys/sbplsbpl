@@ -6,62 +6,286 @@ func underflow ptr@Instruction int64 int64 : in
     let ins needed depth
     ins Instruction.pos "type error" diagnostic
     ins Instruction.op ?? let op
-    if op stack_inputs then
+
+    if op OP_LET = then
+        "let binding requires " eprints needed eprint_int
+        " values but stack only has " eprints depth eprint_int " elements" eputs
+
+    elif op stack_inputs then
         STDERR ins Instruction.word ?? ins Instruction.length ?? sys_write drop
         " requires at least " eprints needed eprint_int
+
         if needed 1 = then " element on stack" else " elements on stack" end eputs
-    elif op PRINT_INT = op '%' = || then
-        "operation requires " eprints needed eprint_int
-        " arguments but stack only has " eprints depth eprint_int "" eputs
-    else
+
+    elif "+-*/" op strcontains? then
         "arithmetic operator " eprints STDERR op putc
         " requires at least 2 elements on stack" eputs
+
+    elif "=<>" op strcontains? op OP_NE = || op OP_LE = || op OP_GE = || then
+        "comparison operator " eprints
+        STDERR ins Instruction.word ?? ins Instruction.length ?? sys_write drop
+        " requires at least 2 elements on stack" eputs
+
+    else
+        "operation requires " eprints needed eprint_int
+        " arguments but stack only has " eprints depth eprint_int "" eputs
     end
+
     1 exit
 end
 
-func check_instruction ptr@Instruction ptr@int64 int64 : ptr@int64 in
-    let ins sp depth
+; A new binding uses its name instruction index as its slot. Zero ends the scope chain.
+struct Binding in
+    name ptr@Instruction
+    previous int64
+    slot int64
+    initialized bool
+    value int64
+end
+
+func lookup ptr@Binding int64 ptr@Instruction : int64 in
+    let bindings head word
+
+    while head do
+        bindings head + let entry
+        entry Binding.name ?? let name
+
+        if name Instruction.length ?? word Instruction.length ?? = then
+            if name Instruction.word ?? word Instruction.word ?? name Instruction.length ?? memeq? then
+                head return
+            end
+        end
+
+        entry Binding.previous ?? let head
+    end
+
+    0
+end
+
+func check_instruction ptr@Instruction ptr@int64 int64 ptr@Binding int64 : ptr@int64 in
+    let ins sp depth bindings head
     ins Instruction.op ?? let op
-    if op PUSH_INT = then
+
+    if op IDENT = then
+        bindings head ins lookup let slot
+
+        if slot 0 = then
+            ins "type error" "undefined symbol or function: " identifier_error
+        end
+
+        ins Instruction.value slot !!
+    end
+
+    if op PUSH_INT = op IDENT = || then
         sp TYPE_INT64 !!
         sp 1 + return
-    elif op IDENT = then
-        ins Instruction.pos "type error" diagnostic
-        "undefined symbol or function: " eprints
-        STDERR ins Instruction.word ?? ins Instruction.length ?? sys_write drop
-        "" eputs 1 exit
     end
 
     op stack_inputs let inputs
+
     if inputs then
         if depth inputs < then ins inputs depth underflow end
+
         sp op stack_op return
     end
 
-    ; Print consumes one integer. Arithmetic consumes two and returns one.
-    if op PRINT_INT = then 1 else 2 end let needed
+    if op PRINT_INT = op '!' = || op '~' = || then 1 else 2 end let needed
+
     if depth needed < then ins needed depth underflow end
+
     while needed do
         sp 1 - let sp
+
         if sp ?? TYPE_INT64 != then
             ins Instruction.pos "type error" diagnostic
             "expected int64" eputs 1 exit
         end
+
         needed 1 - let needed
     end
+
     if op PRINT_INT = then sp return end
+
     sp TYPE_INT64 !!
     sp 1 +
 end
 
-func typecheck int64 ptr@Instruction ptr@int64 : in
-    let count code types
+func bind_names ptr@Binding int64 ptr@Instruction int64 : int64 in
+    let bindings head code i
+    code i + Instruction.value ?? let n
+
+    while n do
+        code i n + + let name
+        bindings head name lookup let slot
+
+        if slot 0 = then
+            i n + let slot
+            bindings slot + let entry
+            entry Binding.name name !!
+            entry Binding.previous head !!
+            entry Binding.slot slot !!
+            slot let head
+        end
+
+        name Instruction.value slot !!
+        n 1 - let n
+    end
+
+    head
+end
+
+struct Branch in
+    opening ptr@Instruction
+    before int64
+    after int64
+    outer int64
+    then_names int64
+end
+
+func print_types int64 : in
+    let depth
+    "[" eprints
+
+    while depth do
+        "int64" eprints
+        depth 1 - let depth
+
+        if depth then ", " eprints end
+    end
+
+    "]" eputs
+end
+
+func check_depth ptr@Branch int64 string : in
+    let branch depth message
+    branch Branch.before ?? let before
+
+    if before depth != then
+        branch Branch.opening ?? Instruction.pos "type error" diagnostic
+        message eputs
+        "  before: " eprints before print_types
+        "  after:  " eprints depth print_types
+        1 exit
+    end
+end
+
+func check_branch ptr@Branch int64 : in
+    let branch depth
+    branch Branch.after ?? let after
+    branch Branch.opening ?? let opening
+
+    if after -1 = then
+        branch depth "if without else must not change stack" check_depth
+
+    elif after depth != then
+        opening Instruction.pos "type error" diagnostic
+        "if/else branches have different stack effects" eputs
+        "  then: " eprints after print_types
+        "  else: " eprints depth print_types
+        1 exit
+    end
+end
+
+func finish_branch ptr@Branch int64 ptr@Binding int64 : int64 in
+    let branch depth bindings head
+    branch depth check_branch
+    branch Branch.outer ?? let outer
+    branch Branch.opening ?? let opening
+
+    if opening Instruction.op ?? OP_IF = then
+        opening Instruction.value branch Branch.then_names ?? !!
+    end
+
+    if branch Branch.after ?? -1 = then outer return end
+
+    ; The then branch determines visible names. Both paths write to the same slots.
+    while head outer != do
+        bindings head + let entry
+        bindings branch Branch.then_names ?? entry Binding.name ?? lookup let slot
+
+        if slot then entry Binding.slot slot !! end
+
+        entry Binding.previous ?? let head
+    end
+
+    branch Branch.then_names ??
+end
+
+func typecheck int64 ptr@Instruction ptr@int64 ptr@Branch ptr@Binding : in
+    let count code types branches bindings
+    0 let head
     types let sp
+    branches let branch
     0 let i
+
     while i count < do
         sp types - sizeof(int64) / let depth
-        code i + sp depth check_instruction let sp
+        code i + let ins
+        ins Instruction.op ?? let op
+
+        if op OP_ELIF = op OP_ELSE = || then
+            ; An empty else is equivalent to no else.
+            if ins Instruction.value ?? i 1 + != then
+                branch Branch.then_names head !!
+                branch Branch.outer ?? let head
+                branch Branch.after depth !!
+                types branch Branch.before ?? + let sp
+            end
+        end
+
+        if op starts_condition? then
+            branch 1 + let branch
+            branch Branch.outer head !!
+            branch Branch.then_names 0 !!
+            branch Branch.opening ins !!
+            branch Branch.before depth !!
+            branch Branch.after -1 !!
+
+        elif op OP_THEN = op OP_DO = || then
+            if depth 0 = then
+                branch Branch.opening ?? Instruction.pos "type error" diagnostic
+
+                if op OP_DO = then "while" else "if" end eprints
+                " condition produces no value" eputs 1 exit
+            end
+
+            sp 1 - let sp
+
+            if op OP_DO = then
+                branch depth 1 - "while condition changes stack after consuming flag" check_depth
+
+            else
+                branch Branch.before depth 1 - !!
+            end
+
+        elif op OP_LOOP = then
+            branch depth "while loop body changes stack" check_depth
+            branch Branch.outer ?? let head
+            branch 1 - let branch
+
+        elif op OP_END = then
+            branch depth bindings head finish_branch let head
+
+            while branch Branch.opening ?? Instruction.op ?? OP_ELIF = do
+                branch 1 - let branch
+                branch depth bindings head finish_branch let head
+            end
+
+            branch 1 - let branch
+
+        elif op OP_LET = then
+            ins Instruction.value ?? let n
+
+            if depth n < then ins n depth underflow end
+
+            bindings head code i bind_names let head
+            sp n - let sp
+            i n + let i
+
+        elif op OP_ELSE != then
+            ins sp depth bindings head check_instruction let sp
+        end
+
         i 1 + let i
     end
 end

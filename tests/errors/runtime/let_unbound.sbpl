@@ -1,0 +1,13 @@
+2 let n
+
+while n do
+    if n 2 = then
+        n let x
+
+    else
+        0 drop
+    end
+
+    x print
+    n 1 - let n
+end

@@ -25,9 +25,9 @@ item Record.loc Point.y 42 !!
 item Record.color RGB.g ?? int64 print
 item Record.loc Point.y ?? print
 
-item Record.weight ptr@int64 123 !!
+item Record.weight 3.5 !!
 raw ptr@Record Record.weight item Record.weight ?? !!
-raw ptr@Record Record.weight ptr@int64 ?? print
+raw ptr@Record Record.weight ?? 2.0 * int64 print
 
 declare pixels RGB 3
 pixels 2 + RGB.b 'B' !!

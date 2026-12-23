@@ -1,41 +1,45 @@
 include "memory.sbpl"
 
+func float_op ptr@float64 char : in
+    let slot op
+    slot ?? let a
+    slot 1 + ?? let b
+
+    if op '+' = then slot a b + !!
+    elif op '-' = then slot a b - !!
+    elif op '*' = then slot a b * !!
+    elif op '/' = then slot a b / !!
+    else
+        slot ptr@int64
+        if op '=' = then a b =
+        elif op OP_NE = then a b !=
+        elif op '<' = then a b <
+        elif op OP_LE = then a b <=
+        elif op '>' = then a b >
+        else a b >= end !!
+    end
+end
+
 func binary_op int64 int64 ptr@Instruction : int64 in
     let a b ins
     ins Instruction.op ?? let op
 
     if op '+' = then a b + return end
-
     if op '-' = then a b - return end
-
     if op OFFSET_PTR = then a b ins Instruction.value ?? * + return end
-
     if op REVERSE_OFFSET_PTR = then b a ins Instruction.value ?? * + return end
-
     if op '*' = then a b * return end
-
     if op '=' = then a b = return end
-
     if op OP_NE = then a b != return end
-
     if op '<' = then a b < return end
-
     if op OP_LE = then a b <= return end
-
     if op '>' = then a b > return end
-
     if op OP_GE = then a b >= return end
-
     if op OP_AND = then a b && return end
-
     if op OP_OR = then a b || return end
-
     if op '&' = then a b & return end
-
     if op '|' = then a b | return end
-
     if op OP_SHL = then a b << return end
-
     if op OP_SHR = then a b >> return end
 
     if b 0 = then
@@ -215,6 +219,16 @@ func interpret int64 ptr@Instruction ptr@int64 ptr@Binding : in
             sp ins string_address !!
             sp 1 + let sp
 
+        elif op CAST_FLOAT = then
+            sp 1 - dup ptr@float64 swap ?? float64 !!
+
+        elif op FLOAT_TO_INT = then
+            sp 1 - dup ptr@float64 ?? int64 !!
+
+        elif op FLOAT_BINARY = then
+            sp 1 - let sp
+            sp 1 - ptr@float64 ins Instruction.value ?? char float_op
+
         elif op CAST_CHAR = then
             sp 1 - dup ?? 255 & !!
 
@@ -263,7 +277,7 @@ func interpret int64 ptr@Instruction ptr@int64 ptr@Binding : in
         elif op '~' = then
             sp 1 - dup ?? ~ !!
 
-        elif op OP_END != op OP_WHILE != && op CAST_INT != && op CAST_PTR != && then
+        elif op OP_END != op OP_WHILE != && op OP_NOP != && then
             sp 1 - let sp
 
             if op PRINT_INT = then

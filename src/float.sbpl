@@ -1,0 +1,128 @@
+define FLOAT_INFINITY 9218868437227405312
+define FLOAT_DIGITS 800
+
+func decimal_exponent string string : int64 in
+    let p last
+    p ?? '-' = let negative
+    if negative p ?? '+' = || then p 1 + let p end
+
+    0 let n
+    while p last < n LIMIT 2 * <= && do
+        n 10 * p ?? int64 48 - + let n
+        p 1 + let p
+    end
+
+    if negative then 0 n - else n end
+end
+
+func multiply_digits string string int64 : string in
+    let first p factor
+    0 let carry
+    while p first > do
+        p 1 - let p
+        p ?? int64 factor * carry + let n
+        p n 10 % char !!
+        n 10 / let carry
+    end
+
+    while carry do
+        p 1 - let p
+        p carry 10 % char !!
+        carry 10 / let carry
+    end
+    p
+end
+
+func float_bits string int64 : int64 in
+    let p len
+    p len + let last
+    0 let sign
+    if p ?? '-' = then
+        1 63 << let sign
+        p 1 + let p
+    end
+
+    ; Binary64 rounding midpoints need at most 768 significant decimal digits.
+    declare digits char FLOAT_DIGITS 2 *
+    digits FLOAT_DIGITS + let first
+    first let end_digits
+    false let sticky
+    false let fraction
+    0 let point
+
+    while p last < do
+        p ?? let c
+        p 1 + let p
+        if c '.' = then
+            true let fraction
+        elif c isdigit? then
+            if fraction ! then point 1 + let point end
+
+            if first end_digits = c '0' = && then
+                point 1 - let point
+            elif end_digits first FLOAT_DIGITS + < then
+                end_digits c 48 - !!
+                end_digits 1 + let end_digits
+            elif c '0' != then
+                true let sticky
+            end
+        else
+            point p last decimal_exponent + let point
+            last let p
+        end
+    end
+
+    if first end_digits = point -323 < || then sign return end
+    if point 309 > then sign FLOAT_INFINITY | return end
+
+    ; Scale to 17 integer digits (at least 54 bits), stopping at half a subnormal unit.
+    0 let exponent
+    while point 17 != exponent -1075 > && do
+        first let old
+        if point 17 > then
+            ; Divide by two exactly by multiplying by five and shifting the decimal point.
+            1 let factor
+            while point 17 > factor 10000000000000000 < && do
+                factor 5 * let factor
+                point 1 - let point
+                exponent 1 + let exponent
+            end
+            first end_digits factor multiply_digits let first
+        else
+            17 point - 3 * let shift
+            if shift 50 > then 50 let shift end
+            if shift exponent 1075 + > then exponent 1075 + let shift end
+            first end_digits 1 shift << multiply_digits let first
+            exponent shift - let exponent
+        end
+        point old first - + let point
+    end
+
+    0 let mantissa
+    while point 0 > do
+        mantissa 10 * let mantissa
+        if first end_digits < then
+            mantissa first ?? int64 + let mantissa
+            first 1 + let first
+        end
+        point 1 - let point
+    end
+
+    while first end_digits < do
+        if first ?? then true let sticky end
+        first 1 + let first
+    end
+
+    while mantissa 1 54 << >= do
+        mantissa 1 & sticky || let sticky
+        mantissa 1 >> let mantissa
+        exponent 1 + let exponent
+    end
+
+    if exponent 970 > then sign FLOAT_INFINITY | return end
+
+    ; Round to nearest, ties to even. The implicit leading bit carries into the exponent.
+    mantissa 1 >> let rounded
+    if mantissa 1 & sticky rounded 1 & || && then rounded 1 + let rounded end
+    sign exponent 1075 + 52 << rounded + |
+end

@@ -160,9 +160,14 @@ func binary_type ptr@Instruction int64 int64 : int64 in
     let ins a b
     ins Instruction.op ?? let op
 
-    if a TYPE_FLOAT64 = b TYPE_FLOAT64 = || then ins "float64 operators are not implemented" type_error end
+    if a TYPE_FLOAT64 = b TYPE_FLOAT64 = || then
+        if a b = then
+            ins Instruction.op FLOAT_BINARY !!
+            ins Instruction.value op int64 !!
+            if op comparison? then TYPE_INT64 else TYPE_FLOAT64 end return
+        end
 
-    if op comparison? then
+    elif op comparison? then
         if a pointer_type? b pointer_type? && then
             if a b != a TYPE_ANY pointer_to != && b TYPE_ANY pointer_to != && then
                 ins "pointer comparison requires same ptr@T types" type_error

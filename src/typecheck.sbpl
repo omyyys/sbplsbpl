@@ -113,6 +113,10 @@ func check_instruction ptr@Instruction int64 ptr@Binding int64 : int64 in
     elif op PUSH_INT = op OP_ARGC = || then
         stack TYPE_INT64 push_type return
 
+    elif op PUSH_FLOAT = then
+        ins Instruction.op PUSH_INT !!
+        stack TYPE_FLOAT64 push_type return
+
     elif op OP_ARGV = op OP_ENVP = || then
         stack TYPE_CHAR pointer_to pointer_to push_type return
 
@@ -124,9 +128,18 @@ func check_instruction ptr@Instruction int64 ptr@Binding int64 : int64 in
 
     elif op CAST_INT = then
         if depth 0 = then ins "int64 cast requires value on stack" type_error end
-        if stack top_type TYPE_FLOAT64 = then ins "float64 conversions are not implemented" type_error end
+        ins Instruction.op if stack top_type TYPE_FLOAT64 = then FLOAT_TO_INT else OP_NOP end !!
 
         stack pop_type TYPE_INT64 push_type return
+
+    elif op CAST_FLOAT = then
+        if stack top_type TYPE_FLOAT64 = then
+            ins Instruction.op OP_NOP !!
+            stack return
+        end
+
+        if stack top_type TYPE_INT64 != then ins "float64 cast requires int64 on stack" type_error end
+        stack pop_type TYPE_FLOAT64 push_type return
 
     elif op CAST_CHAR = then
         if stack top_type TYPE_INT64 != stack top_type TYPE_CHAR != && then
@@ -141,6 +154,7 @@ func check_instruction ptr@Instruction int64 ptr@Binding int64 : int64 in
             ins write_name " pointer cast requires value on stack" eputs 1 exit
         end
 
+        ins Instruction.op OP_NOP !!
         stack pop_type ins Instruction.value ?? push_type return
 
     elif op OP_READ = then

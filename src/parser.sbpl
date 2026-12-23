@@ -1,4 +1,5 @@
 include "lexer.sbpl"
+include "float.sbpl"
 
 define TYPE_INT64 1
 define TYPE_CHAR 2
@@ -30,6 +31,10 @@ define PUSH_FLOAT 'z'
 define PUSH_CHAR 'c'
 define PUSH_STRING 't'
 define CAST_INT 'u'
+define CAST_FLOAT 'K'
+define FLOAT_TO_INT 'x'
+define FLOAT_BINARY 'Q'
+define OP_NOP '0'
 define CAST_CHAR 'a'
 define CAST_PTR 'v'
 define PRINT_INT 'p'
@@ -117,16 +122,12 @@ func parse_word ptr@Token : char in
     if tok "envp" word_is? then OP_ENVP return end
 
     if tok "struct" word_is? then OP_STRUCT return end
-
     if tok "func" word_is? then OP_FUNC return end
-
     if tok "in" word_is? then OP_IN return end
-
     if tok "return" word_is? then OP_RETURN return end
-
     if tok "char" word_is? then CAST_CHAR return end
-
     if tok "int64" word_is? then CAST_INT return end
+    if tok "float64" word_is? then CAST_FLOAT return end
 
     if tok pointer_word? then CAST_PTR return end
 
@@ -135,35 +136,20 @@ func parse_word ptr@Token : char in
     end
 
     if tok "let" word_is? then OP_LET return end
-
     if tok "var" word_is? then OP_VAR return end
-
     if tok "declare" word_is? then OP_DECLARE return end
-
     if tok "if" word_is? then OP_IF return end
-
     if tok "then" word_is? then OP_THEN return end
-
     if tok "elif" word_is? then OP_ELIF return end
-
     if tok "else" word_is? then OP_ELSE return end
-
     if tok "end" word_is? then OP_END return end
-
     if tok "while" word_is? then OP_WHILE return end
-
     if tok "do" word_is? then OP_DO return end
-
     if tok "print" word_is? then PRINT_INT return end
-
     if tok "dup" word_is? then OP_DUP return end
-
     if tok "drop" word_is? then OP_DROP return end
-
     if tok "swap" word_is? then OP_SWAP return end
-
     if tok "over" word_is? then OP_OVER return end
-
     if tok "reach" word_is? then OP_REACH return end
 
     IDENT
@@ -215,7 +201,7 @@ include "structs.sbpl"
 
 func check_name ptr@Token : in
     let tok
-    if tok Token.kind ?? TOK_WORD != tok parse_word IDENT != || tok "float64" word_is? || then
+    if tok Token.kind ?? TOK_WORD != tok parse_word IDENT != || then
         tok Token.pos "expected identifier" lexer_error
     end
 end
@@ -247,11 +233,8 @@ func parse_type ptr@Token : int64 in
     end
 
     if base "int64" word_is? then layers TYPE_INT64 + return end
-
     if base "char" word_is? then layers TYPE_CHAR + return end
-
     if base "any" word_is? then layers TYPE_ANY + return end
-
     if base "float64" word_is? then layers TYPE_FLOAT64 + return end
 
     tok tok Token.length ?? base Token.length ?? - struct_id layers +
@@ -460,6 +443,7 @@ func read_instruction ptr@Token ptr@Instruction : in
 
     elif tok Token.kind ?? TOK_FLOAT = then
         ins Instruction.op PUSH_FLOAT !!
+        ins Instruction.value start tok Token.length ?? float_bits !!
 
     elif tok Token.kind ?? TOK_CHAR = then
         ins Instruction.op PUSH_CHAR !!
@@ -551,9 +535,6 @@ func parse ptr@Lexer ptr@Instruction : int64 in
         elif op OP_FUNC = then
             lexer ins count parse_signature
             function_count ?? let active
-
-        elif op PUSH_FLOAT = then
-            ins "float literals are not implemented" parse_error
 
         elif op OP_VAR = op OP_DECLARE = || then
             code count top tok Token.newline ?? link_branch let top

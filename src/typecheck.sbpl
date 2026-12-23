@@ -193,7 +193,9 @@ func check_instruction ptr@Instruction int64 ptr@Binding int64 : int64 in
         stack op inputs stack_types return
     end
 
-    if op PRINT_INT = op '!' = || op '~' = || then 1 else 2 end let needed
+    if op OP_SYSCALL = then ins Instruction.value ?? 1 +
+    elif op PRINT_INT = op '!' = || op '~' = || then 1
+    else 2 end let needed
 
     if depth needed < then ins needed depth underflow end
 
@@ -204,7 +206,7 @@ func check_instruction ptr@Instruction int64 ptr@Binding int64 : int64 in
         rest pop_type result push_type return
     end
 
-    ins stack needed require_ints let rest
+    ins stack needed require_inputs let rest
 
     if op PRINT_INT = then rest return end
 

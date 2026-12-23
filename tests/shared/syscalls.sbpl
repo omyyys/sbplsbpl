@@ -1,0 +1,14 @@
+include "stdio.sbpl"
+
+77
+9999 __syscall0__ print
+9999 10 __syscall1__ print
+9999 10 20 __syscall2__ print
+9999 10 20 30 __syscall3__ print
+9999 10 20 30 40 __syscall4__ print
+9999 10 20 30 40 50 __syscall5__ print
+9999 'X' 1.5 NULL argv 50 60 __syscall6__ print
+print
+
+"Rule 110" puts
+SYS_WRITE 1 "ABC" 1 + 2 __syscall3__ print

@@ -16,6 +16,9 @@ func pointer_type? int64 : bool in POINTER_STEP >= end
 define OP_ARGC 'C'
 define OP_ARGV 'V'
 define OP_ENVP 'P'
+; Instruction.value is the arity. Stack order is number, arg1, ..., argN -> int64.
+define OP_SYSCALL 'Y'
+define MAX_SYSCALL_ARGS 6
 define OFFSET_PTR 'U'
 define REVERSE_OFFSET_PTR 'H'
 
@@ -114,12 +117,25 @@ func pointer_word? ptr@Token : bool in
     tok Token.start ?? "ptr@" 4 memeq?
 end
 
+func syscall_arity ptr@Token : int64 in
+    let tok
+    if tok Token.length ?? 12 != then -1 return end
+
+    tok Token.start ?? let word
+    if word "__syscall" 9 memeq? ! then -1 return end
+    if word 10 + "__" 2 memeq? ! then -1 return end
+
+    word 9 + ?? int64 48 - let n
+    if n 0 < n MAX_SYSCALL_ARGS > || then -1 else n end
+end
+
 func parse_word ptr@Token : char in
     let tok
 
     if tok "argc" word_is? then OP_ARGC return end
     if tok "argv" word_is? then OP_ARGV return end
     if tok "envp" word_is? then OP_ENVP return end
+    if tok syscall_arity 0 >= then OP_SYSCALL return end
 
     if tok "struct" word_is? then OP_STRUCT return end
     if tok "func" word_is? then OP_FUNC return end
@@ -461,6 +477,7 @@ func read_instruction ptr@Token ptr@Instruction : in
 
         else
             ins Instruction.op tok parse_word !!
+            if ins Instruction.op ?? OP_SYSCALL = then ins Instruction.value tok syscall_arity !! end
             if ins Instruction.op ?? CAST_PTR = then ins Instruction.value tok parse_type !! end
             if ins Instruction.op ?? OP_SIZEOF = then ins Instruction.value tok 7 struct_id !! end
         end

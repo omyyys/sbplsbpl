@@ -84,9 +84,10 @@ func release_locals int64 : in
     block_count dest !!
 end
 
-func memory_address int64 ptr@Instruction : ptr@char in
-    let address ins
-    ins Instruction.value ?? let width
+func guest_range int64 int64 : ptr@char in
+    let address width
+    if width 0 <= then NULL ptr@char return end
+
     0 let low
     block_count ?? let high
 
@@ -103,6 +104,15 @@ func memory_address int64 ptr@Instruction : ptr@char in
             mid 1 + let low
         end
     end
+
+    NULL ptr@char
+end
+
+func memory_address int64 ptr@Instruction : ptr@char in
+    let address ins
+    ins Instruction.value ?? let width
+    address width guest_range let p
+    if p NULL != then p return end
 
     ins Instruction.pos
     if width 8 = then "invalid memory access (8 bytes)" else "invalid memory access (1 bytes)" end runtime_error

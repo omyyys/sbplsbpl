@@ -1,5 +1,29 @@
 include "memory.sbpl"
 
+define GUEST_IO_LIMIT 1048576
+define EBADF 9
+define EFAULT 14
+define ENOSYS 38
+
+func guest_write int64 int64 int64 : int64 in
+    let fd address count
+    if fd STDIN < fd STDERR > || then 0 EBADF - return end
+    if count 0 = then fd NULL ptr@char 0 sys_write return end
+
+    address count guest_range let data
+    if data NULL = then 0 EFAULT - return end
+    if count GUEST_IO_LIMIT > then GUEST_IO_LIMIT let count end
+    fd data count sys_write
+end
+
+func guest_syscall int64 ptr@int64 int64 : int64 in
+    let number args arity
+    if number SYS_WRITE = arity 3 = && then
+        args ?? args 1 + ?? args 2 + ?? guest_write return
+    end
+    0 ENOSYS -
+end
+
 func float_op ptr@float64 char : in
     let slot op
     slot ?? let a
@@ -218,6 +242,11 @@ func interpret int64 ptr@Instruction ptr@int64 ptr@Binding : in
         elif op PUSH_STRING = then
             sp ins string_address !!
             sp 1 + let sp
+
+        elif op OP_SYSCALL = then
+            ins Instruction.value ?? let arity
+            sp arity - let sp
+            sp 1 - dup ?? sp arity guest_syscall !!
 
         elif op CAST_FLOAT = then
             sp 1 - dup ptr@float64 swap ?? float64 !!

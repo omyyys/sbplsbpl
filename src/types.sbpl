@@ -104,30 +104,29 @@ func type_error ptr@Instruction string : in
     ins Instruction.pos "type error" diagnostic message eputs 1 exit
 end
 
-func require_ints ptr@Instruction int64 int64 : int64 in
+func require_inputs ptr@Instruction int64 int64 : int64 in
     let ins stack needed
-    stack let rest
+    if ins Instruction.op ?? OP_SYSCALL = then ins Instruction.value ?? else 0 end let any_count
+    declare expected int64 MAX_SYSCALL_ARGS 1 +
+    declare actual int64 MAX_SYSCALL_ARGS 1 +
+    true let matches
     0 let i
 
     while i needed < do
-        if rest top_type TYPE_INT64 != then
-            ins Instruction.pos "type error" diagnostic
-
-            if needed 1 = then "[int64]" else "[int64, int64]" end let expected
-
-            "type mismatch: expected " eprints expected eprints " but got [" eprints
-            stack top_type print_type
-
-            if needed 2 = then ", " eprints stack pop_type top_type print_type end
-
-            "]" eputs 1 exit
-        end
-
-        rest pop_type let rest
+        expected i + if i any_count < then TYPE_ANY else TYPE_INT64 end !!
+        actual i + stack top_type !!
+        if expected i + ?? stack top_type compatible? ! then false let matches end
+        stack pop_type let stack
         i 1 + let i
     end
 
-    rest
+    if matches ! then
+        ins Instruction.pos "type error" diagnostic
+        "type mismatch: expected " eprints expected needed print_signature
+        " but got " eprints actual needed print_signature "" eputs 1 exit
+    end
+
+    stack
 end
 
 func comparison? char : bool in

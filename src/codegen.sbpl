@@ -1,4 +1,4 @@
-include "types.sbpl"
+include "reachability.sbpl"
 
 var asm_fd int64
 
@@ -48,7 +48,7 @@ end
 func push_rax : in "    mov [r12], rax\n    add r12, 8" line end
 func pop_rax : in "    sub r12, 8\n    mov rax, [r12]" line end
 
-func emit_runtime : in
+func emit_print : in
     "__print_int__:" line
     "    sub rsp, 32" line
     "    lea rsi, [rsp+31]" line
@@ -79,9 +79,15 @@ func emit_runtime : in
     "    syscall" line
     "    add rsp, 32" line
     "    ret" line
+end
+
+func emit_runtime int64 : in
+    let slots
+    if needs_print ?? then emit_print end
     "_start:" line
     "    mov r12, __dstack__" line
-    "    mov r13, __global_vars__" line
+    if slots then "    mov r13, __global_vars__" line end
+    if needs_args ?? ! then return end
     "    mov rbx, rsp" line
     "    mov rax, [rbx]" line
     "    mov [__argc__], rax" line
@@ -277,11 +283,6 @@ func emit_literal ptr@Instruction int64 : in
     "0" line
 end
 
-func storage_op? char : bool in
-    let op
-    op OP_VAR = op OP_DECLARE = || op OP_GLOBAL = ||
-end
-
 declare frame_sizes int64 LIMIT
 declare object_offsets int64 LIMIT
 
@@ -313,25 +314,36 @@ func layout_frames int64 ptr@Instruction ptr@Binding : in
     end
 end
 
-func emit_data int64 ptr@Instruction : in
-    let count code
+func global_slots int64 ptr@Binding : int64 in
+    let count bindings
+    count 1 - let i
+    while i 0 > do
+        bindings i + let entry
+        if entry Binding.slot ?? i = entry Binding.local ?? 0 = && then i 1 + return end
+        i 1 - let i
+    end
+    0
+end
+
+func emit_data int64 ptr@Instruction int64 : in
+    let count code slots
     "section .data" line
     0 let i
     while i count < do
         code i + let ins
-        if ins Instruction.op ?? PUSH_STRING = then ins i emit_literal end
+        if reachable i + ?? 0 != ins Instruction.op ?? PUSH_STRING = && then ins i emit_literal end
         i 1 + let i
     end
 
     "section .bss" line
     "__dstack__ resq " LIMIT "" indexed
-    "__argc__ resq 1\n__argv__ resq 1\n__envp__ resq 1" line
-    "__global_vars__ resq " count 1 + "" indexed
+    if needs_args ?? then "__argc__ resq 1\n__argv__ resq 1\n__envp__ resq 1" line end
+    if slots then "__global_vars__ resq " slots "" indexed end
 
     0 let i
     while i count < do
         code i + let ins
-        if ins Instruction.op ?? storage_op? then
+        if reachable i + ?? 0 != ins Instruction.op ?? storage_op? && then
             if object_offsets i + ?? 0 = then
                 "obj_" emit i number ": resb " ins 1 + Instruction.value ?? align_up "" indexed
             end
@@ -351,7 +363,6 @@ end
 
 func emit_function int64 : in
     let index
-    "    jmp L" functions index + Function.finish ?? 1 + "" indexed
     "fn_" index ":" indexed
     "    push rbp\n    mov rbp, rsp" line
     frame_sizes index + ?? let size
@@ -380,11 +391,49 @@ func emit_branch_bindings ptr@Binding int64 int64 : in
     end
 end
 
+func emit_body int64 int64 ptr@Instruction ptr@Binding : in
+    let i count code bindings
+    while i count < do
+        reachable i + ?? let state
+        if state then
+            code i + let ins
+            ins Instruction.op ?? let op
+            ins Instruction.value ?? let value
+            if state JUMP_TARGET = then "L" i ":" indexed end
+
+            if op OP_FUNC = then
+                functions value + Function.finish ?? let i
+
+            elif op OP_IF = then bindings value i emit_branch_bindings
+            elif op OP_LET = then
+                value let n
+                while n do
+                    pop_rax
+                    bindings i n + store_slot
+                    n 1 - let n
+                end
+                i value + let i
+
+            elif op IDENT = then
+                "    mov rax, " emit bindings value emit_slot "" line
+                push_rax
+
+            elif op storage_op? then
+                if op OP_GLOBAL != then bindings i emit_object end
+                i value + let i
+
+            else ins emit_operation end
+        end
+        i 1 + let i
+    end
+end
+
 func generate_nasm int64 ptr@Instruction ptr@Binding : in
     let count code bindings
-    count code emit_data
+    count bindings global_slots let slots
+    count code slots emit_data
     "section .text\nglobal _start" line
-    emit_runtime
+    slots emit_runtime
 
     0 let i
     while i count < do
@@ -392,38 +441,20 @@ func generate_nasm int64 ptr@Instruction ptr@Binding : in
         i 1 + let i
     end
 
-    0 let i
-    while i count < do
-        code i + let ins
-        ins Instruction.op ?? let op
-        ins Instruction.value ?? let value
-        "L" i ":" indexed
-
-        if op OP_FUNC = then value emit_function
-        elif op OP_IF = then bindings value i emit_branch_bindings
-        elif op OP_LET = then
-            value let n
-            while n do
-                pop_rax
-                bindings i n + store_slot
-                n 1 - let n
-            end
-            i value + let i
-
-        elif op IDENT = then
-            "    mov rax, " emit bindings value emit_slot "" line
-            push_rax
-
-        elif op storage_op? then
-            if op OP_GLOBAL != then bindings i emit_object end
-            i value + let i
-
-        else ins emit_operation end
-
-        i 1 + let i
-    end
-    "L" count ":" indexed
+    0 count code bindings emit_body
+    if reachable count + ?? JUMP_TARGET = then "L" count ":" indexed end
     "    mov eax, 60\n    xor edi, edi\n    syscall" line
+
+    1 let index
+    while index function_count ?? <= do
+        functions index + let fn
+        fn Function.start ?? 1 + let start
+        if reachable start + ?? then
+            index emit_function
+            start fn Function.finish ?? 1 + code bindings emit_body
+        end
+        index 1 + let index
+    end
 end
 
 func suffix_path string string : string in
@@ -444,7 +475,7 @@ func check_output_path string : in
     declare resolved char PATH_LIMIT
     fd resolved fd_path
     fd sys_close drop
-    if resolved included? then path "output would overwrite an input file" file_error end
+    if resolved included? then path "output would overwrite the input file" file_error end
 end
 
 func output_path string : string in
@@ -498,6 +529,7 @@ end
 
 func compile_program string int64 ptr@Instruction ptr@Binding : in
     let file count code bindings
+    count code mark_reachable
     count code bindings layout_frames
     file output_path let exe
     exe ".asm" suffix_path let asm

@@ -50,11 +50,14 @@ func parse_options : int64 string in
             true let run
 
         elif arg "-o" streq? arg "--output" streq? || then
-            if output_file ?? NULL != then "sbpl: output specified more than once" eputs 1 exit end
+            if output_file ?? NULL != then "sbpl: output filename specified more than once" eputs 1 exit end
+            
             i 1 + let i
-            if i argc >= then "sbpl: --output requires a filename" eputs 1 exit end
-            argv i + ?? let path
-            if path ?? 0 = path ?? '-' = || then "sbpl: --output requires a filename" eputs 1 exit end
+            if i argc < then argv i + ?? else "" end let path
+            if path ?? 0 = path ?? '-' = || then
+                "sbpl: " eprints arg eprints " requires an output filename" eputs 1 exit
+            end
+
             output_file path !!
 
         elif arg "--unsafe" streq? then

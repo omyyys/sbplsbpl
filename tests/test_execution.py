@@ -146,13 +146,14 @@ def test_invalid_output(compiler, tmp_path):
     included.write_text("42 print\n")
 
     for args, message in [
-        (["-o"], b"requires a filename"),
-        (["--output", ""], b"requires a filename"),
-        (["-o", "a", "--output", "b"], b"more than once"),
+        (["-o"], b"sbpl: -o requires an output filename"),
+        (["--output", ""], b"sbpl: --output requires an output filename"),
+        (["--output", "--run"], b"sbpl: --output requires an output filename"),
+        (["-o", "a", "--output", "b"], b"output filename specified more than once"),
         (["--interpret", "-o", "a"], b"cannot be combined"),
         (["-o", "./"], b"output is a directory"),
-        (["-o", source], b"overwrite an input"),
-        (["--output", "data"], b"overwrite an input"),
+        (["-o", source], b"output would overwrite the input file"),
+        (["--output", "data"], b"output would overwrite the input file"),
     ]:
         result = subprocess.run([compiler, "-s", source.name, *args], cwd=tmp_path,
                                 capture_output=True, timeout=10)
@@ -290,3 +291,33 @@ def test_validation_preserves_assembly(name, compiler, tmp_path):
         subprocess.run([compiler, "-s", *flags, "-o", output, source], cwd=tmp_path,
                        check=True, timeout=10)
     assert (tmp_path / "checked.asm").read_bytes() == (tmp_path / "unsafe.asm").read_bytes()
+
+
+@pytest.mark.native
+def test_dead_code_elimination(compiler, tmp_path):
+    source = tmp_path / "demo.sbpl"
+    main = '''include "stdio.sbpl"
+if 0 then "wrong" puts end
+func greet : in "hello" puts end
+greet
+'''
+    unused = '''
+func first : in
+    "unreachable" puts
+    argc print
+    second
+end
+func second : in first end
+'''
+
+    def compile_and_run(program):
+        source.write_text(program)
+        result = subprocess.run([compiler, "-s", "--run", source.name], cwd=tmp_path,
+                                timeout=10, check=True, capture_output=True)
+        assert result.stdout == b"hello\n"
+        return source.with_suffix(".asm").read_bytes()
+
+    assembly = compile_and_run(main)
+    assert b"__print_int__" not in assembly
+    assert b"__argc__" not in assembly
+    assert compile_and_run(main + unused) == assembly

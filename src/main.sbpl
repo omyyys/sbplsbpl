@@ -20,7 +20,7 @@ func log_msg string string : in
     let file message
     if silent ?? then return end
 
-    if interpret_mode ?? then "hssbpl: " else "sbpl: " end prints
+    "sbpl: " prints
     file prints ": " prints message puts
 end
 
@@ -67,7 +67,7 @@ func parse_options : int64 string in
     end
 
     if interpreting run unsafe_mode ?? || && then
-        "hssbpl: --interpret cannot be combined with --run (-r) or --unsafe" eputs 1 exit
+        "sbpl: --interpret cannot be combined with --run (-r) or --unsafe" eputs 1 exit
     end
 
     if files 1 != then "sbpl: expected exactly one input file" eputs 1 exit end

@@ -204,7 +204,7 @@ def test_interpreter_parity(program, compiler, tmp_path):
     source.write_text('include "stdio.sbpl"\n' + program)
 
     def run(binary):
-        result = subprocess.run([binary, "--interpret", source.name, "--", "two words"],
+        result = subprocess.run([binary, "--silent", "--interpret", source.name, "--", "two words"],
                                 cwd=tmp_path, env={"EXAMPLE": "value"}, input=b"a\0bc",
                                 capture_output=True, timeout=30)
         return result.returncode, result.stdout, result.stderr
@@ -212,6 +212,20 @@ def test_interpreter_parity(program, compiler, tmp_path):
     expected = run(ROOT / "build" / "hssbpl")
     assert b"type error" not in expected[2]
     assert run(compiler) == expected
+
+
+@pytest.mark.interpreter
+def test_interpreter_messages(compiler, tmp_path):
+    (tmp_path / "demo.sbpl").write_text("2 print\n")
+    args = [compiler, "--interpret", "demo.sbpl"]
+    result = subprocess.run(args, cwd=tmp_path, capture_output=True, timeout=10, check=True)
+    assert result.stdout == (b"sbpl: demo.sbpl: checking types\n"
+                             b"sbpl: demo.sbpl: running in interpreter mode\n2\n")
+    assert result.stderr == b""
+
+    invalid = subprocess.run([*args, "--run"], cwd=tmp_path, capture_output=True, timeout=10)
+    assert invalid.returncode == 1
+    assert invalid.stderr == b"sbpl: --interpret cannot be combined with --run (-r) or --unsafe\n"
 
 
 @pytest.mark.interpreter

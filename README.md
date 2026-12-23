@@ -56,12 +56,12 @@ The interpreter uses the same parser and type checker and runs the program direc
 | Option | Effect |
 | --- | --- |
 | `-r`, `--run` | Run the generated executable after compilation. |
-| `-s`, `--silent` | Suppress compiler status messages. |
+| `-s`, `--silent` | Suppress compiler and interpreter status messages. |
 | `--no-asm` | Discard the temporary assembly file after linking. |
 | `--interpret` | Run the program in the interpreter. |
 | `--unsafe` | Disable many type checks during native compilation. Some checks, including those for dereferencing opaque pointers, still apply. |
 
-Pass exactly one source file. In interpreter mode, put program arguments after `--`, as in `./sbpl --interpret program.sbpl -- one two`. You cannot combine `--interpret` with `--run` or `--unsafe`. Interpreter status messages use the `hssbpl:` prefix for compatibility.
+Pass exactly one source file. In interpreter mode, put program arguments after `--`, as in `./sbpl --interpret program.sbpl -- one two`. You cannot combine `--interpret` with `--run` or `--unsafe`. Both the compiler and interpreter prefix status messages with `sbpl:`. Use `--silent` to suppress them.
 
 For more programs, see [tests/shared/](tests/shared/) and the [hssbpl examples](https://github.com/omyyys/hssbpl/tree/main/examples).
 

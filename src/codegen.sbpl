@@ -1,0 +1,527 @@
+include "typecheck.sbpl"
+
+var asm_fd int64
+
+declare asm_buffer char LIMIT
+var asm_used int64
+var asm_failed bool
+
+func flush_asm : in
+    asm_buffer let text
+    asm_used ?? let n
+    while n do
+        asm_fd ?? text n sys_write let written
+        if written 0 <= then asm_failed true !! return end
+        text written + let text
+        n written - let n
+    end
+    asm_used 0 !!
+end
+
+func emit string : in
+    let text
+    if asm_failed ?? then return end
+    text strlen let n
+    if asm_used ?? n + LIMIT > then
+        flush_asm
+        if asm_failed ?? then return end
+    end
+    asm_buffer asm_used ?? + text n memcpy
+    asm_used dup ?? n + !!
+end
+
+func line string : in emit "\n" emit end
+
+func number int64 : in
+    if dup __SBPL_SBPL_OVERFLOW__ = then drop "-9223372036854775808" emit return end
+
+    declare buf char 24
+    buf itos10
+    buf emit
+end
+
+func indexed string int64 string : in
+    let prefix n suffix
+    prefix emit n number suffix line
+end
+
+func push_rax : in "    mov [r12], rax\n    add r12, 8" line end
+func pop_rax : in "    sub r12, 8\n    mov rax, [r12]" line end
+
+func emit_runtime : in
+    "__print_int__:" line
+    "    sub rsp, 32" line
+    "    lea rsi, [rsp+31]" line
+    "    mov byte [rsi], 10" line
+    "    mov rax, rdi" line
+    "    test rax, rax" line
+    "    jns .digits" line
+    "    neg rax" line
+    ".digits:" line
+    "    mov ecx, 10" line
+    ".digit:" line
+    "    xor edx, edx" line
+    "    div rcx" line
+    "    add dl, 48" line
+    "    dec rsi" line
+    "    mov [rsi], dl" line
+    "    test rax, rax" line
+    "    jnz .digit" line
+    "    test rdi, rdi" line
+    "    jns .write" line
+    "    dec rsi" line
+    "    mov byte [rsi], 45" line
+    ".write:" line
+    "    lea rdx, [rsp+32]" line
+    "    sub rdx, rsi" line
+    "    mov edi, 1" line
+    "    mov eax, 1" line
+    "    syscall" line
+    "    add rsp, 32" line
+    "    ret" line
+    "_start:" line
+    "    mov r12, __dstack__" line
+    "    mov r13, __global_vars__" line
+    "    mov rbx, rsp" line
+    "    mov rax, [rbx]" line
+    "    mov [__argc__], rax" line
+    "    lea rcx, [rbx + 8]" line
+    "    mov [__argv__], rcx" line
+    "    mov rdx, [__argc__]" line
+    "    inc rdx" line
+    "    lea rax, [rcx + rdx*8]" line
+    "    mov [__envp__], rax" line
+end
+
+func emit_syscall int64 : in
+    let n
+    if n then
+        "    sub r12, " n 8 * "" indexed
+        "    mov rdi, [r12]" line
+    end
+    if n 2 >= then "    mov rsi, [r12+8]" line end
+    if n 3 >= then "    mov rdx, [r12+16]" line end
+    if n 4 >= then "    mov r10, [r12+24]" line end
+    if n 5 >= then "    mov r8, [r12+32]" line end
+    if n 6 = then "    mov r9, [r12+40]" line end
+    "    mov rax, [r12-8]\n    syscall\n    mov [r12-8], rax" line
+end
+
+func emit_float char : in
+    let op
+    "    sub r12, 8\n    movq xmm0, [r12-8]\n    movq xmm1, [r12]" line
+
+    if op comparison? then
+        if op '<' = op OP_LE = || then "    ucomisd xmm1, xmm0"
+        else "    ucomisd xmm0, xmm1" end line
+
+        if op '=' = op OP_NE = || then
+            "    sete al\n    setnp bl\n    and al, bl" line
+            if op OP_NE = then "    xor al, 1" line end
+        elif op OP_LE = op OP_GE = || then "    setae al" line
+        else "    seta al" line end
+        "    movzx rax, al\n    mov [r12-8], rax" line
+
+    else
+        if op '+' = then "    addsd"
+        elif op '-' = then "    subsd"
+        elif op '*' = then "    mulsd"
+        else "    divsd" end emit
+        " xmm0, xmm1\n    movq [r12-8], xmm0" line
+    end
+end
+
+func emit_binary ptr@Instruction : in
+    let ins
+    ins Instruction.op ?? let op
+    "    sub r12, 8\n    mov rbx, [r12]\n    mov rax, [r12-8]" line
+
+    if op OFFSET_PTR = op REVERSE_OFFSET_PTR = || then
+        if op REVERSE_OFFSET_PTR = then "    xchg rax, rbx" line end
+        "    mov rcx, " ins Instruction.value ?? "" indexed
+        "    imul rbx, rcx\n    add rax, rbx" line
+
+    elif op comparison? then
+        "    cmp rax, rbx" line
+        if op '=' = then "    sete"
+        elif op OP_NE = then "    setne"
+        elif op '<' = then "    setl"
+        elif op OP_LE = then "    setle"
+        elif op '>' = then "    setg"
+        else "    setge" end emit
+        " al\n    movzx rax, al" line
+
+    elif op OP_AND = op OP_OR = || then
+        "    test rax, rax\n    setne al\n    test rbx, rbx\n    setne bl" line
+        if op OP_AND = then "    and al, bl" else "    or al, bl" end line
+        "    movzx rax, al" line
+
+    elif op OP_SHL = op OP_SHR = || then
+        "    mov rcx, rbx" line
+        if op OP_SHL = then "    shl rax, cl" else "    shr rax, cl" end line
+
+    elif op '/' = op '%' = || then
+        "    cqo\n    idiv rbx" line
+        if op '%' = then "    mov rax, rdx" line end
+
+    elif op '+' = then "    add rax, rbx" line
+    elif op '-' = then "    sub rax, rbx" line
+    elif op '*' = then "    imul rax, rbx" line
+    elif op '&' = then "    and rax, rbx" line
+    elif op '|' = then "    or rax, rbx" line
+    else ins "codegen error" "unsupported operation: " identifier_error end
+
+    "    mov [r12-8], rax" line
+end
+
+func emit_operation ptr@Instruction : in
+    let ins
+    ins Instruction.op ?? let op
+    ins Instruction.value ?? let value
+
+    if op PUSH_INT = op PUSH_CHAR = || then
+        "    mov rax, " value "" indexed
+        push_rax
+
+    elif op PUSH_STRING = then
+        "    mov rax, str_" value "" indexed
+        push_rax
+
+    elif op OP_ARGC = op OP_ARGV = || op OP_ENVP = || then
+        if op OP_ARGC = then "    mov rax, [__argc__]"
+        elif op OP_ARGV = then "    mov rax, [__argv__]"
+        else "    mov rax, [__envp__]" end line
+        push_rax
+
+    elif op OP_CALL = then "    call fn_" value "" indexed
+    elif op OP_RETURN = then "    leave\n    ret" line
+    elif op OP_SYSCALL = then value emit_syscall
+    elif op PRINT_INT = then "    sub r12, 8\n    mov rdi, [r12]\n    call __print_int__" line
+
+    elif op OP_THEN = op OP_DO = || then
+        pop_rax
+        "    test rax, rax" line
+        "    jz L" value 1 + "" indexed
+
+    elif op OP_ELIF = op OP_ELSE = || op OP_LOOP = || then
+        "    jmp L" value 1 + "" indexed
+
+    elif op OP_DUP = then "    mov rax, [r12-8]" line push_rax
+    elif op OP_OVER = then "    mov rax, [r12-16]" line push_rax
+    elif op OP_DROP = then "    sub r12, 8" line
+    elif op OP_SWAP = then
+        "    mov rax, [r12-8]\n    mov rbx, [r12-16]" line
+        "    mov [r12-16], rax\n    mov [r12-8], rbx" line
+    elif op OP_REACH = then
+        "    mov rax, [r12-24]\n    mov rbx, [r12-16]\n    mov rcx, [r12-8]" line
+        "    mov [r12-24], rbx\n    mov [r12-16], rcx\n    mov [r12-8], rax" line
+
+    elif op CAST_CHAR = then "    and qword [r12-8], 255" line
+    elif op CAST_FLOAT = then "    cvtsi2sd xmm0, qword [r12-8]\n    movq [r12-8], xmm0" line
+    elif op FLOAT_TO_INT = then "    cvttsd2si rax, [r12-8]\n    mov [r12-8], rax" line
+    elif op FLOAT_BINARY = then value char emit_float
+    elif op '~' = then "    not qword [r12-8]" line
+    elif op '!' = then
+        "    cmp qword [r12-8], 0\n    sete al\n    movzx rax, al\n    mov [r12-8], rax" line
+
+    elif op OP_FIELD = then
+        "    mov rax, " value "" indexed
+        "    add [r12-8], rax" line
+    elif op OP_READ = then
+        "    mov rax, [r12-8]" line
+        if value 1 = then "    movzx rax, byte [rax]" else "    mov rax, [rax]" end line
+        "    mov [r12-8], rax" line
+    elif op OP_WRITE = then
+        "    sub r12, 16\n    mov rax, [r12]\n    mov rbx, [r12+8]" line
+        if value 1 = then "    mov [rax], bl" else "    mov [rax], rbx" end line
+
+    elif op OP_WHILE != op OP_END != && op OP_NOP != && then
+        ins emit_binary
+    end
+end
+
+func emit_slot ptr@Binding int64 : in
+    let bindings slot
+    while bindings slot + Binding.slot ?? slot != do
+        bindings slot + Binding.slot ?? let slot
+    end
+
+    bindings slot + Binding.local ?? let local
+    if local then "[rbp-" emit local 8 * number
+    else "[r13+" emit slot 8 * number end
+    "]" emit
+end
+
+func store_slot ptr@Binding int64 : in
+    "    mov " emit emit_slot ", rax" line
+end
+
+func emit_literal ptr@Instruction int64 : in
+    let ins index
+    ins intern_literal let first
+    if first ins != then
+        ins Instruction.value first Instruction.value ?? !!
+        return
+    end
+
+    ins Instruction.value index !!
+    "str_" index ":" indexed
+    0 let j
+    while j ins Instruction.length ?? < do
+        if j 32 % 0 = then "    db " emit end
+        ins Instruction.word ?? j + ?? int64 number
+        j 1 + let j
+        if j 32 % then ", " emit else "" line end
+    end
+    if j 32 % 0 = then "    db " emit end
+    "0" line
+end
+
+func storage_op? char : bool in
+    let op
+    op OP_VAR = op OP_DECLARE = || op OP_GLOBAL = ||
+end
+
+declare frame_sizes int64 LIMIT
+declare object_offsets int64 LIMIT
+
+func layout_frames int64 ptr@Instruction ptr@Binding : in
+    let count code bindings
+    0 let fn
+    0 let i
+    while i count < do
+        code i + let ins
+        ins Instruction.op ?? let op
+
+        if op OP_FUNC = then
+            ins Instruction.value ?? let fn
+            frame_sizes fn + functions fn + Function.locals ?? 8 * !!
+
+        elif op storage_op? then
+            ins 1 + Instruction.value ?? let size
+            if size 0 = then ins "invalid allocation size" type_error end
+            size align_up let size
+            if bindings i 1 + + Binding.local ?? then
+                frame_sizes fn + let frame
+                frame dup ?? size + !!
+                if frame ?? 2147483647 > then ins "stack frame too large" type_error end
+                object_offsets i + frame ?? !!
+            end
+            i ins Instruction.value ?? + let i
+        end
+        i 1 + let i
+    end
+end
+
+func emit_data int64 ptr@Instruction : in
+    let count code
+    "section .data" line
+    0 let i
+    while i count < do
+        code i + let ins
+        if ins Instruction.op ?? PUSH_STRING = then ins i emit_literal end
+        i 1 + let i
+    end
+
+    "section .bss" line
+    "__dstack__ resq " LIMIT "" indexed
+    "__argc__ resq 1\n__argv__ resq 1\n__envp__ resq 1" line
+    "__global_vars__ resq " count 1 + "" indexed
+
+    0 let i
+    while i count < do
+        code i + let ins
+        if ins Instruction.op ?? storage_op? then
+            if object_offsets i + ?? 0 = then
+                "obj_" emit i number ": resb " ins 1 + Instruction.value ?? align_up "" indexed
+            end
+            i ins Instruction.value ?? + let i
+        end
+        i 1 + let i
+    end
+end
+
+func emit_object ptr@Binding int64 : in
+    let bindings i
+    object_offsets i + ?? let offset
+    if offset then "    lea rax, [rbp-" offset "]" indexed
+    else "    mov rax, obj_" i "" indexed end
+    bindings i 1 + store_slot
+end
+
+func emit_function int64 : in
+    let index
+    "    jmp L" functions index + Function.finish ?? 1 + "" indexed
+    "fn_" index ":" indexed
+    "    push rbp\n    mov rbp, rsp" line
+    frame_sizes index + ?? let size
+    if size then
+        "    sub rsp, " size "" indexed
+        "    mov rdi, rsp\n    xor eax, eax" line
+        "    mov ecx, " size 8 / "" indexed
+        "    rep stosq" line
+    end
+end
+
+func emit_branch_bindings ptr@Binding int64 int64 : in
+    let bindings head i
+    while head i > do
+        bindings head + let entry
+        if entry Binding.slot ?? i > then
+            bindings global_names ?? entry Binding.name ?? lookup let fallback
+            if entry Binding.local ?? fallback 0 != && then
+                "    mov rax, " emit bindings fallback emit_slot "" line
+            else
+                "    xor eax, eax" line
+            end
+            bindings head store_slot
+        end
+        entry Binding.previous ?? let head
+    end
+end
+
+func generate_nasm int64 ptr@Instruction ptr@Binding : in
+    let count code bindings
+    count code emit_data
+    "section .text\nglobal _start" line
+    emit_runtime
+
+    0 let i
+    while i count < do
+        if code i + Instruction.op ?? OP_GLOBAL = then bindings i emit_object end
+        i 1 + let i
+    end
+
+    0 let i
+    while i count < do
+        code i + let ins
+        ins Instruction.op ?? let op
+        ins Instruction.value ?? let value
+        "L" i ":" indexed
+
+        if op OP_FUNC = then value emit_function
+        elif op OP_IF = then bindings value i emit_branch_bindings
+        elif op OP_LET = then
+            value let n
+            while n do
+                pop_rax
+                bindings i n + store_slot
+                n 1 - let n
+            end
+            i value + let i
+
+        elif op IDENT = then
+            "    mov rax, " emit bindings value emit_slot "" line
+            push_rax
+
+        elif op storage_op? then
+            if op OP_GLOBAL != then bindings i emit_object end
+            i value + let i
+
+        else ins emit_operation end
+
+        i 1 + let i
+    end
+    "L" count ":" indexed
+    "    mov eax, 60\n    xor edi, edi\n    syscall" line
+end
+
+func suffix_path string string : string in
+    let path suffix
+    path strlen suffix strlen + 1 + malloc ptr@char let result
+    if result NULL = then path "cannot allocate output path" file_error end
+    result path strcpy
+    result suffix strcat
+    result
+end
+
+func output_path string : string in
+    let file
+    if file ?? '/' != then "./" file suffix_path let file end
+
+    file '/' strrchr 1 + let base
+    base '.' strrchr let dot
+    if dot base > then
+        if dot ".sbpl" streq? then file dot file - copy_text return end
+    end
+    file ".out" suffix_path
+end
+
+func run_tool ptr@ptr@char : bool in
+    let args
+    sys_fork let child
+    if child 0 < then false return end
+    if child 0 = then
+        "/usr/bin/env" args envp sys_execve drop
+        127 exit
+    end
+
+    var status int64
+    status 0 !!
+    child status 0 NULL sys_wait4 child = status ?? 0 = &&
+end
+
+func assemble string string string : bool in
+    let asm obj exe
+    declare args string 10
+    args "env" !!
+    args 1 + "nasm" !!
+    args 2 + "-felf64" !!
+    args 3 + "-g" !!
+    args 4 + "-o" !!
+    args 5 + obj !!
+    args 6 + asm !!
+    args 7 + NULL ptr@char !!
+    if args run_tool ! then false return end
+
+    args 1 + "ld" !!
+    args 2 + "-o" !!
+    args 3 + exe !!
+    args 4 + obj !!
+    args 5 + NULL ptr@char !!
+    args run_tool
+end
+
+func compile_program string int64 ptr@Instruction ptr@Binding : in
+    let file count code bindings
+    count code bindings layout_frames
+    file output_path let exe
+    exe ".asm" suffix_path let asm
+    declare pid char 24
+    sys_getpid pid itos10
+    exe ".tmp." suffix_path pid suffix_path let dir
+
+    dir "/program.asm" suffix_path let source
+    dir "/program.o" suffix_path let obj
+    dir "/program" suffix_path let binary
+    file "generating NASM" log_msg
+
+    if dir 448 sys_mkdir 0 < then dir "cannot create build directory" file_error end
+    asm_fd source fopenw !!
+    asm_fd ?? 0 >= let ok
+
+    if ok then
+        count code bindings generate_nasm
+        if asm_failed ?? ! then flush_asm end
+        asm_fd ?? sys_close 0 = asm_failed ?? ! && let ok
+    end
+
+    if ok then source obj binary assemble let ok end
+    if ok keep_asm ?? && then source asm sys_rename 0 = let ok end
+    if ok then binary exe sys_rename 0 = let ok end
+
+    source sys_unlink drop
+    obj sys_unlink drop
+    binary sys_unlink drop
+    dir sys_rmdir drop
+    if ok ! then file "native compilation failed" file_error end
+    file "compilation successful" log_msg
+
+    if run_after ?? then
+        declare args string 2
+        args exe !!
+        args 1 + NULL ptr@char !!
+        exe args envp sys_execve drop
+        exe "cannot run executable" file_error
+    end
+end

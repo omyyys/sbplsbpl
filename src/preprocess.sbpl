@@ -1,6 +1,4 @@
 define PATH_LIMIT 4096
-define SYS_READLINK 89
-define SYS_FSTAT 5
 define S_IFMT 61440
 define S_IFDIR 16384
 
@@ -11,8 +9,6 @@ declare parents Lexer LIMIT
 var include_depth int64
 declare included string LIMIT
 var file_count int64
-
-func close_file int64 : in SYS_CLOSE swap __syscall1__ drop end
 
 func read_source string int64 : int64 in
     let file fd
@@ -29,7 +25,7 @@ func read_source string int64 : int64 in
         if size LIMIT > then file "input exceeds 64 KiB" file_error end
     end
 
-    fd close_file
+    fd sys_close drop
     source size + '\0' !!
     size
 end
@@ -46,7 +42,7 @@ end
 
 func read_link string string : in
     let path buf
-    SYS_READLINK path buf PATH_LIMIT __syscall3__ let n
+    path buf PATH_LIMIT sys_readlink let n
     if n 0 < n PATH_LIMIT >= || then path "cannot resolve path" file_error end
     buf n + '\0' !!
 end
@@ -91,8 +87,8 @@ func open_candidate string : int64 in
 
     ; Linux x86-64 struct stat has st_mode at byte 24.
     declare info int64 18
-    if SYS_FSTAT fd info __syscall2__ 0 < then fd close_file -1 return end
-    if info 3 + ?? S_IFMT & S_IFDIR = then fd close_file -1 return end
+    if fd info sys_fstat 0 < then fd sys_close drop -1 return end
+    if info 3 + ?? S_IFMT & S_IFDIR = then fd sys_close drop -1 return end
     fd
 end
 
@@ -148,7 +144,7 @@ func process_include ptr@Lexer : in
     end
 
     fd remember_file let path
-    if path NULL = then fd close_file return end
+    if path NULL = then fd sys_close drop return end
 
     path fd read_source let size
     lexer Lexer.cursor ?? size 1 + - let start

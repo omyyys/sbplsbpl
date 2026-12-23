@@ -1,5 +1,7 @@
 include "parser.sbpl"
 
+var unsafe_mode bool
+
 ; Branches share immutable stack tails. A reach rebuilds at most three entries.
 struct TypeNode in
     kind int64
@@ -120,7 +122,7 @@ func require_inputs ptr@Instruction int64 int64 : int64 in
         i 1 + let i
     end
 
-    if matches ! then
+    if matches ! unsafe_mode ?? ! && then
         ins Instruction.pos "type error" diagnostic
         "type mismatch: expected " eprints expected needed print_signature
         " but got " eprints actual needed print_signature "" eputs 1 exit
@@ -168,7 +170,7 @@ func binary_type ptr@Instruction int64 int64 : int64 in
 
     elif op comparison? then
         if a pointer_type? b pointer_type? && then
-            if a b != a TYPE_ANY pointer_to != && b TYPE_ANY pointer_to != && then
+            if a b != a TYPE_ANY pointer_to != && b TYPE_ANY pointer_to != && unsafe_mode ?? ! && then
                 ins "pointer comparison requires same ptr@T types" type_error
             end
             TYPE_INT64 return
@@ -188,6 +190,8 @@ func binary_type ptr@Instruction int64 int64 : int64 in
 
         if a pointer_type? b pointer_type? && op '-' = && then TYPE_INT64 return end
     end
+
+    if unsafe_mode ?? then TYPE_INT64 return end
 
     ins Instruction.pos "type error" diagnostic
 
@@ -260,7 +264,7 @@ func check_call ptr@Instruction int64 : int64 in
     fn Function.arity ?? let n
     fn Function.inputs ?? let inputs
 
-    if stack type_depth n < then
+    if stack type_depth n < unsafe_mode ?? ! && then
         ins Instruction.pos "type error" diagnostic
         "function " eprints ins write_name
         " requires " eprints n eprint_int
@@ -280,7 +284,7 @@ func check_call ptr@Instruction int64 : int64 in
         stack pop_type let stack
     end
 
-    if matches ! then
+    if matches ! unsafe_mode ?? ! && then
         ins Instruction.pos "type error" diagnostic
         "function " eprints ins write_name
         " expects arguments " eprints inputs n print_signature
@@ -302,6 +306,7 @@ end
 
 func check_output ptr@Function ptr@Instruction int64 : in
     let fn ins stack
+    if unsafe_mode ?? then return end
     fn Function.results ?? let n
     fn Function.outputs ?? let outputs
     stack let rest

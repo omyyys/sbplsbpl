@@ -3,6 +3,7 @@ define LIMIT 65536
 include "stdio.sbpl"
 include "typecheck.sbpl"
 include "interpreter.sbpl"
+include "codegen.sbpl"
 
 declare program Instruction LIMIT
 declare branches Branch LIMIT
@@ -10,6 +11,9 @@ declare bindings Binding LIMIT
 declare stack int64 LIMIT
 
 var silent bool
+var run_after bool
+var keep_asm bool
+var interpret_mode bool
 
 func log_msg string string : in
     let file message
@@ -21,7 +25,7 @@ end
 func parse_options : int64 string in
     false let interpreting
     false let run
-    false let unsafe
+    keep_asm true !!
     0 let files
     NULL ptr@char let file
     argc let first_guest
@@ -41,32 +45,33 @@ func parse_options : int64 string in
             true let run
 
         elif arg "--unsafe" streq? then
-            true let unsafe
+            unsafe_mode true !!
 
         elif arg "--silent" streq? arg "-s" streq? || then
             silent true !!
+
+        elif arg "--no-asm" streq? then
+            keep_asm false !!
 
         elif arg ?? '-' != then
             arg let file
             files 1 + let files
 
-        elif arg "--no-asm" streq? ! then
+        else
             "sbplsbpl: unknown flag: " eprints arg eputs 1 exit
         end
 
         i 1 + let i
     end
 
-    if interpreting run unsafe || && then
+    if interpreting run unsafe_mode ?? || && then
         "sbplsbpl: --interpret cannot be combined with --run (-r) or --unsafe" eputs 1 exit
     end
 
     if files 1 != then "sbplsbpl: expected exactly one input file" eputs 1 exit end
 
-    if interpreting ! then
-        "sbplsbpl: native compilation is not implemented. Use --interpret" eputs 1 exit
-    end
-
+    interpret_mode interpreting !!
+    run_after run !!
     file first_guest
 end
 
@@ -75,9 +80,13 @@ parse_options let file first_guest
 lexer file open_source
 lexer program parse let count
 
-file "checking types" log_msg
+if unsafe_mode ?? ! then file "checking types" log_msg end
 count program branches bindings typecheck
 
-file "running in interpreter mode" log_msg
-file first_guest init_arguments
-count program stack bindings interpret
+if interpret_mode ?? then
+    file "running in interpreter mode" log_msg
+    file first_guest init_arguments
+    count program stack bindings interpret
+else
+    file count program bindings compile_program
+end

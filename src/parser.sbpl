@@ -68,6 +68,36 @@ struct Instruction in
     pos Position
 end
 
+declare literals ptr@Instruction LIMIT
+
+func intern_literal ptr@Instruction : ptr@Instruction in
+    let ins
+    ins Instruction.word ?? let data
+    ins Instruction.length ?? let len
+    0 let hash
+    0 let i
+
+    while i len < do
+        hash 31 * data i + ?? int64 + LIMIT % let hash
+        i 1 + let i
+    end
+
+    while literals hash + ?? NULL ptr@Instruction != do
+        literals hash + ?? let other
+
+        if other Instruction.length ?? len = then
+            if data other Instruction.word ?? len memeq? then
+                other return
+            end
+        end
+
+        hash 1 + LIMIT % let hash
+    end
+
+    literals hash + ins !!
+    ins
+end
+
 func stack_inputs char : int64 in
     let op
 

@@ -2,12 +2,21 @@ define SYS_READ 0
 define SYS_WRITE 1
 define SYS_OPEN 2
 define SYS_CLOSE 3
+define SYS_FSTAT 5
+define SYS_MMAP 9
+define SYS_MUNMAP 11
 define SYS_BRK 12
 define SYS_NANOSLEEP 35
+define SYS_GETPID 39
 define SYS_FORK 57
 define SYS_EXECVE 59
 define SYS_EXIT 60
 define SYS_WAIT4 61
+define SYS_RENAME 82
+define SYS_MKDIR 83
+define SYS_RMDIR 84
+define SYS_UNLINK 87
+define SYS_READLINK 89
 define SYS_TIME 201
 define SYS_OPENAT 257
 
@@ -19,6 +28,25 @@ end
 func sys_write int64 ptr@char int64 : int64 in
     let fd buf count
     SYS_WRITE fd buf count __syscall3__
+end
+
+func sys_close int64 : int64 in
+    SYS_CLOSE swap __syscall1__
+end
+
+func sys_fstat int64 ptr@any : int64 in
+    let fd buf
+    SYS_FSTAT fd buf __syscall2__
+end
+
+func sys_mmap ptr@any int64 int64 int64 int64 int64 : ptr@any in
+    let addr length prot flags fd offset
+    SYS_MMAP addr length prot flags fd offset __syscall6__ ptr@any
+end
+
+func sys_munmap ptr@any int64 : int64 in
+    let addr length
+    SYS_MUNMAP addr length __syscall2__
 end
 
 func sys_brk ptr@any : ptr@any in
@@ -33,6 +61,10 @@ end
 func sys_nanosleep ptr@Timespec ptr@Timespec : int64 in
     let rqtp rmtp
     SYS_NANOSLEEP rqtp rmtp __syscall2__
+end
+
+func sys_getpid : int64 in
+    SYS_GETPID __syscall0__
 end
 
 func sys_fork : int64 in
@@ -51,6 +83,29 @@ end
 func sys_wait4 int64 ptr@int64 int64 ptr@any : int64 in
     let pid stat_addr options ru
     SYS_WAIT4 pid stat_addr options ru __syscall4__
+end
+
+func sys_rename ptr@char ptr@char : int64 in
+    let old_path new_path
+    SYS_RENAME old_path new_path __syscall2__
+end
+
+func sys_mkdir ptr@char int64 : int64 in
+    let path mode
+    SYS_MKDIR path mode __syscall2__
+end
+
+func sys_rmdir ptr@char : int64 in
+    SYS_RMDIR swap __syscall1__
+end
+
+func sys_unlink ptr@char : int64 in
+    SYS_UNLINK swap __syscall1__
+end
+
+func sys_readlink ptr@char ptr@char int64 : int64 in
+    let path buf size
+    SYS_READLINK path buf size __syscall3__
 end
 
 func sys_time ptr@any : int64 in

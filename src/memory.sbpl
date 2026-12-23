@@ -2,8 +2,6 @@ include "malloc.sbpl"
 include "typecheck.sbpl"
 
 define MEMORY_BASE 4294967296
-define SYS_MMAP 9
-define SYS_MUNMAP 11
 define PAGE_SIZE 4096
 
 struct Block in
@@ -18,7 +16,6 @@ var block_count int64
 var capacity int64
 var used int64
 
-declare literals ptr@Instruction LIMIT
 var guest_argc int64
 var guest_argv int64
 var guest_envp int64
@@ -54,8 +51,8 @@ func allocate_object ptr@Instruction bool : int64 in
         size 1 calloc ptr@char
     else
         ; Anonymous mappings keep untouched pages of large arrays sparse.
-        SYS_MMAP 0 size 3 34 -1 0 __syscall6__ let addr
-        if addr 0 < then ins Instruction.pos "cannot allocate guest memory" runtime_error end
+        NULL size 3 34 -1 0 sys_mmap let addr
+        if addr int64 0 < then ins Instruction.pos "cannot allocate guest memory" runtime_error end
         addr ptr@char
     end
 
@@ -72,7 +69,7 @@ func release_locals int64 : in
             block Block.data ?? let data
             block Block.size ?? let size
             if size PAGE_SIZE < then data free
-            else SYS_MUNMAP data size __syscall2__ drop end
+            else data size sys_munmap drop end
         else
             ; A literal first encountered in this call outlives it.
             if dest first != then blocks ?? dest + block sizeof@Block memcpy end
@@ -163,30 +160,10 @@ func string_address ptr@Instruction : int64 in
 
     if ins Instruction.value ?? then ins Instruction.value ?? return end
 
-    ins Instruction.word ?? let data
-    ins Instruction.length ?? let len
-    0 let hash
-    0 let i
-
-    while i len < do
-        hash 31 * data i + ?? int64 + LIMIT % let hash
-        i 1 + let i
+    ins intern_literal let first
+    if first Instruction.value ?? 0 = then
+        first Instruction.value first Instruction.word ?? first Instruction.length ?? store_string !!
     end
-
-    while literals hash + ?? NULL ptr@Instruction != do
-        literals hash + ?? let other
-
-        if other Instruction.length ?? len = then
-            if data other Instruction.word ?? len memeq? then
-                ins Instruction.value other Instruction.value ?? !!
-                ins Instruction.value ?? return
-            end
-        end
-
-        hash 1 + LIMIT % let hash
-    end
-
-    literals hash + ins !!
-    ins Instruction.value data len store_string !!
+    ins Instruction.value first Instruction.value ?? !!
     ins Instruction.value ??
 end

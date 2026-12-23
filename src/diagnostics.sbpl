@@ -6,10 +6,10 @@ struct Position in
     col int64
 end
 
-define __SBPL_SBPL_OVERFLOW__ -9223372036854775808
+define __SBPL_OVERFLOW__ -9223372036854775808
 
 func eprint_int int64 : in
-    if dup __SBPL_SBPL_OVERFLOW__ = then
+    if dup __SBPL_OVERFLOW__ = then
         drop "-9223372036854775808" eprints return
     end
 

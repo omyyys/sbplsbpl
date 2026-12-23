@@ -1,7 +1,7 @@
 *.md
 !README.md
 
-/sbplsbpl
+/sbpl
 /build/
 
 .pytest_cache/

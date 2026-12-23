@@ -33,7 +33,7 @@ end
 func line string : in emit "\n" emit end
 
 func number int64 : in
-    if dup __SBPL_SBPL_OVERFLOW__ = then drop "-9223372036854775808" emit return end
+    if dup __SBPL_OVERFLOW__ = then drop "-9223372036854775808" emit return end
 
     declare buf char 24
     buf itos10

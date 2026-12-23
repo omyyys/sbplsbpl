@@ -48,7 +48,7 @@ func binary_op int64 int64 ptr@Instruction : int64 in
         ins Instruction.pos swap runtime_error
     end
 
-    if a __SBPL_SBPL_OVERFLOW__ = b -1 = && then
+    if a __SBPL_OVERFLOW__ = b -1 = && then
         ins Instruction.pos "signed division overflow" runtime_error
     end
 

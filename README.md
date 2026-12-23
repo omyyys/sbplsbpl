@@ -1,6 +1,6 @@
-# sbplsbpl
+# sbpl
 
-sbplsbpl is a self-hosted compiler and interpreter for SBPL, a small, statically typed, stack-based programming language. Both are written in SBPL. The compiler generates NASM assembly for Linux x86-64 and uses NASM and GNU `ld` to produce a native executable without a C runtime.
+sbpl is a self-hosted compiler and interpreter for SBPL, a small, statically typed, stack-based programming language. Both are written in SBPL. The compiler generates NASM assembly for Linux x86-64 and uses NASM and GNU `ld` to produce a native executable without a C runtime.
 
 SBPL uses postfix notation. Values go onto a data stack, and operators and function calls take their arguments from that stack. The language supports functions with declared stack effects, local and global bindings, typed pointers, arrays, structs, conditionals, loops, and a simple source preprocessor.
 
@@ -8,25 +8,25 @@ SBPL uses postfix notation. Values go onto a data stack, and operators and funct
 
 On Linux x86-64, install GNU Make 4.3 or later, NASM, and GNU binutils (`ld`). The first build also needs GHC with the Haskell `split` package.
 
-Clone [hssbpl](https://github.com/omyyys/hssbpl) and sbplsbpl side by side so the Makefile can find the Haskell compiler in `../hssbpl/`. If you already have that checkout, skip the first command.
+Clone [hssbpl](https://github.com/omyyys/hssbpl) and sbpl side by side so the Makefile can find the Haskell compiler in `../hssbpl/`. If you already have that checkout, skip the first command.
 
 ```sh
 git clone https://github.com/omyyys/hssbpl.git
-git clone https://github.com/omyyys/sbplsbpl.git
-cd sbplsbpl
+git clone https://github.com/omyyys/sbpl.git
+cd sbpl
 make
 ```
 
-On a fresh checkout, `make` builds the Haskell compiler and uses it to compile [src/main.sbpl](src/main.sbpl) into `./sbplsbpl`. This first SBPL compiler then compiles its own source to produce `build/stage2`.
+On a fresh checkout, `make` builds the Haskell compiler and uses it to compile [src/main.sbpl](src/main.sbpl) into `./sbpl`. This first SBPL compiler then compiles its own source to produce `build/stage2`.
 
 After editing the compiler, use `make` to rebuild `build/stage2` and try your changes there. These targets manage the compiler in the repository root.
 
 | Command | Effect |
 | --- | --- |
 | `make verify` | Use stage 2 to build stage 3 and compare their assembly byte for byte. |
-| `make install` | Run verification, then replace `./sbplsbpl` with stage 2. |
+| `make install` | Run verification, then replace `./sbpl` with stage 2. |
 | `make rollback` | Restore the previous compiler from `build/previous` if available. |
-| `make bootstrap` | Rebuild `./sbplsbpl` with the Haskell compiler. |
+| `make bootstrap` | Rebuild `./sbpl` with the Haskell compiler. |
 
 ## Run a program
 
@@ -35,20 +35,20 @@ The [variable binding test](tests/shared/let.sbpl) shows how to update named val
 Compile and run the test from the repository root.
 
 ```sh
-./sbplsbpl tests/shared/let.sbpl
+./sbpl tests/shared/let.sbpl
 ./tests/shared/let
 ```
 
 By default the compiler leaves `let.asm` and `let` beside the source file and removes the temporary object file. To compile and run in one step, use `--run`.
 
 ```sh
-./sbplsbpl --run tests/shared/let.sbpl
+./sbpl --run tests/shared/let.sbpl
 ```
 
 The interpreter uses the same parser and type checker and runs the program directly without generating any files. It reports runtime errors such as integer division by zero with their source locations.
 
 ```sh
-./sbplsbpl --interpret tests/shared/let.sbpl
+./sbpl --interpret tests/shared/let.sbpl
 ```
 
 ### Command-line options
@@ -61,7 +61,7 @@ The interpreter uses the same parser and type checker and runs the program direc
 | `--interpret` | Run the program in the interpreter. |
 | `--unsafe` | Disable many type checks during native compilation. Some checks, including those for dereferencing opaque pointers, still apply. |
 
-Pass exactly one source file. In interpreter mode, put program arguments after `--`, as in `./sbplsbpl --interpret program.sbpl -- one two`. You cannot combine `--interpret` with `--run` or `--unsafe`. Interpreter status messages use the `hssbpl:` prefix for compatibility.
+Pass exactly one source file. In interpreter mode, put program arguments after `--`, as in `./sbpl --interpret program.sbpl -- one two`. You cannot combine `--interpret` with `--run` or `--unsafe`. Interpreter status messages use the `hssbpl:` prefix for compatibility.
 
 For more programs, see [tests/shared/](tests/shared/) and the [hssbpl examples](https://github.com/omyyys/hssbpl/tree/main/examples).
 

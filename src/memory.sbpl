@@ -28,7 +28,7 @@ func reserve ptr@char int64 bool : int64 in
         blocks blocks ?? capacity ?? sizeof@Block * realloc ptr@Block !!
     end
 
-    if blocks ?? NULL = data NULL = || then "sbplsbpl: cannot allocate guest memory" eputs 1 exit end
+    if blocks ?? NULL = data NULL = || then "sbpl: cannot allocate guest memory" eputs 1 exit end
 
     blocks ?? i + let block
     block Block.address MEMORY_BASE used ?? + !!
@@ -185,7 +185,7 @@ func store_vector ptr@ptr@char int64 : int64 in
     let strings n
     n 1 + 8 * let bytes
     bytes malloc ptr@int64 let entries
-    if entries NULL = then "sbplsbpl: cannot allocate guest memory" eputs 1 exit end
+    if entries NULL = then "sbpl: cannot allocate guest memory" eputs 1 exit end
 
     0 let i
     while i n < do

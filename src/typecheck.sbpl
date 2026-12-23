@@ -279,7 +279,7 @@ func declare_count ptr@Instruction : int64 in
             elif op '*' = then a b *
             elif op '/' = then
                 if b 0 = then ins "division by zero" count_error end
-                if a __SBPL_SBPL_OVERFLOW__ = b -1 = && then ins "signed division overflow" count_error end
+                if a __SBPL_OVERFLOW__ = b -1 = && then ins "signed division overflow" count_error end
 
                 ; Count expressions use floor division, runtime division truncates.
                 a b / let q

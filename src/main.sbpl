@@ -20,7 +20,7 @@ func log_msg string string : in
     let file message
     if silent ?? then return end
 
-    if interpret_mode ?? then "hssbpl: " else "sbplsbpl: " end prints
+    if interpret_mode ?? then "hssbpl: " else "sbpl: " end prints
     file prints ": " prints message puts
 end
 
@@ -37,7 +37,7 @@ func parse_options : int64 string in
         argv i + ?? let arg
 
         if arg "--" streq? then
-            if interpreting ! then "sbplsbpl: guest arguments require --interpret" eputs 1 exit end
+            if interpreting ! then "sbpl: guest arguments require --interpret" eputs 1 exit end
             i 1 + let first_guest
 
         elif arg "--interpret" streq? then
@@ -60,7 +60,7 @@ func parse_options : int64 string in
             files 1 + let files
 
         else
-            "sbplsbpl: unknown flag: " eprints arg eputs 1 exit
+            "sbpl: unknown flag: " eprints arg eputs 1 exit
         end
 
         i 1 + let i
@@ -70,7 +70,7 @@ func parse_options : int64 string in
         "hssbpl: --interpret cannot be combined with --run (-r) or --unsafe" eputs 1 exit
     end
 
-    if files 1 != then "sbplsbpl: expected exactly one input file" eputs 1 exit end
+    if files 1 != then "sbpl: expected exactly one input file" eputs 1 exit end
 
     interpret_mode interpreting !!
     run_after run !!

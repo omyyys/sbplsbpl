@@ -33,7 +33,7 @@ end
 func copy_text string int64 : string in
     let text len
     len 1 + malloc ptr@char let copy
-    if copy NULL = then "sbplsbpl: cannot allocate source text" eputs 1 exit end
+    if copy NULL = then "sbpl: cannot allocate source text" eputs 1 exit end
 
     copy text len memcpy
     copy len + '\0' !!

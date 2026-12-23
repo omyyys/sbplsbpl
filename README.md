@@ -30,23 +30,25 @@ After editing the compiler, use `make` to rebuild `build/stage2` and try your ch
 
 ## Run a program
 
-[example.sbpl](example.sbpl) prints 25 generations of the Rule 110 cellular automaton. Compile it and run the resulting executable from the repository root.
+The [variable binding test](tests/shared/let.sbpl) shows how to update named values with `let`. Its `while` loop counts down from 3, adding 10, 20, and 30 to a running total. The last two lines of output show the total (`60`) and the final counter value (`0`).
+
+Compile and run the test from the repository root.
 
 ```sh
-./sbplsbpl example.sbpl
-./example
+./sbplsbpl tests/shared/let.sbpl
+./tests/shared/let
 ```
 
-By default the compiler leaves `example.asm` and `example` beside the source file and removes the temporary object file. To compile and run in one step, use `--run`.
+By default the compiler leaves `let.asm` and `let` beside the source file and removes the temporary object file. To compile and run in one step, use `--run`.
 
 ```sh
-./sbplsbpl --run example.sbpl
+./sbplsbpl --run tests/shared/let.sbpl
 ```
 
 The interpreter uses the same parser and type checker and runs the program directly without generating any files. It reports runtime errors such as integer division by zero with their source locations.
 
 ```sh
-./sbplsbpl --interpret example.sbpl
+./sbplsbpl --interpret tests/shared/let.sbpl
 ```
 
 ### Command-line options

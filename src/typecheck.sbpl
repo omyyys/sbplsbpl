@@ -82,6 +82,7 @@ func check_field ptr@Instruction int64 int64 : int64 in
     end
 
     ins Instruction.op OP_FIELD !!
+    ins Instruction.steps 4 char !!
     ins Instruction.value field Field.offset ?? !!
     stack pop_type field Field.kind ?? pointer_to push_type
 end

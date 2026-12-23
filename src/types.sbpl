@@ -149,6 +149,9 @@ end
 
 func pointer_offset ptr@Instruction int64 char : int64 in
     let ins kind op
+    if kind pointee struct_type? then
+        ins Instruction.steps if op REVERSE_OFFSET_PTR = then 4 else 3 end char !!
+    end
     kind pointee type_size let stride
     if ins Instruction.op ?? '-' = then 0 stride - let stride end
 

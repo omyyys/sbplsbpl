@@ -6,6 +6,8 @@ define SYS_FSTAT 5
 define SYS_MMAP 9
 define SYS_MUNMAP 11
 define SYS_BRK 12
+define SYS_RT_SIGACTION 13
+define SYS_MADVISE 28
 define SYS_NANOSLEEP 35
 define SYS_GETPID 39
 define SYS_FORK 57
@@ -51,6 +53,26 @@ end
 
 func sys_brk ptr@any : ptr@any in
     SYS_BRK swap __syscall1__ ptr@any
+end
+
+define SIGPIPE 13
+define SIG_IGN 1
+
+struct Sigaction in
+    handler int64
+    flags int64
+    restorer int64
+    mask int64
+end
+
+func sys_rt_sigaction int64 ptr@Sigaction ptr@Sigaction int64 : int64 in
+    let signal action previous size
+    SYS_RT_SIGACTION signal action previous size __syscall4__
+end
+
+func sys_madvise ptr@any int64 int64 : int64 in
+    let addr length advice
+    SYS_MADVISE addr length advice __syscall3__
 end
 
 struct Timespec in

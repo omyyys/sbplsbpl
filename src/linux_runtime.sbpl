@@ -1,0 +1,187 @@
+include "memory.sbpl"
+
+define GUEST_IO_LIMIT 1048576
+define EBADF 9
+define EFAULT 14
+define ENOSYS 38
+define EINTR 4
+
+var descriptors ptr@char
+var descriptor_count int64
+
+func track_fd int64 : in
+    let fd
+    descriptor_count ?? let old
+    if fd old >= then
+        fd 64 + let size
+        size 1 calloc ptr@char let data
+        if data NULL = then "cannot allocate guest descriptors" eputs 1 exit end
+        if old then
+            data descriptors ?? old memcpy
+            descriptors ?? free
+        end
+        descriptors data !!
+        descriptor_count size !!
+    end
+    descriptors ?? fd + 1 char !!
+end
+
+func guest_fd? int64 : bool in
+    let fd
+    if fd 0 < fd descriptor_count ?? >= || then false return end
+    descriptors ?? fd + ?? int64
+end
+
+func guest_transfer int64 int64 int64 bool : int64 in
+    let fd address count reading
+    if fd guest_fd? ! then 0 EBADF - return end
+    address count guest_range let data
+    if count 0 != data NULL = && then 0 EFAULT - return end
+    if count GUEST_IO_LIMIT > then GUEST_IO_LIMIT let count end
+    fd data count
+    if reading then sys_read else sys_write end
+end
+
+func guest_open int64 int64 int64 int64 : int64 in
+    let dir address flags mode
+    address guest_string let path
+    if path NULL = then 0 EFAULT - return end
+    if dir AT_FDCWD != dir guest_fd? ! && path ?? '/' != && then 0 EBADF - return end
+    dir path flags mode sys_openat let fd
+    if fd 0 >= then fd track_fd end
+    fd
+end
+
+func guest_close int64 : int64 in
+    let fd
+    if fd guest_fd? ! then 0 EBADF - return end
+    descriptors ?? fd + 0 char !!
+    fd sys_close
+end
+
+func guest_sleep int64 int64 : int64 in
+    let req remaining
+    req 16 guest_range let input
+    if input NULL = then 0 EFAULT - return end
+    var rest Timespec
+    input ptr@Timespec rest sys_nanosleep let rc
+    if rc 0 EINTR - = remaining 0 != && then
+        remaining 16 guest_range let dest
+        if dest NULL = then 0 EFAULT - return end
+        dest rest 16 memcpy
+    end
+    rc
+end
+
+func guest_wait int64 int64 int64 int64 : int64 in
+    let pid status options usage
+    status 4 guest_range let s
+    usage 144 guest_range let u
+    if status 0 != s NULL = && usage 0 != u NULL = && || then 0 EFAULT - return end
+    var result int64
+    declare stats char 144
+    pid result options stats sys_wait4 let rc
+    if rc 0 > then
+        if status then s result 4 memcpy end
+        if usage then u stats 144 memcpy end
+    end
+    rc
+end
+
+define VECTOR_LIMIT 16384
+
+func guest_vector int64 ptr@ptr@char : bool in
+    let address dest
+    if address 0 = then dest NULL ptr@char !! true return end
+
+    0 let i
+    while i VECTOR_LIMIT < do
+        address 8 guest_range let entry
+        if entry NULL = then false return end
+        entry ptr@int64 ?? let value
+        if value 0 = then dest i + NULL ptr@char !! true return end
+
+        value guest_string let text
+        if text NULL = then false return end
+        dest i + text !!
+        address 8 + let address
+        i 1 + let i
+    end
+    false
+end
+
+func guest_exec int64 int64 int64 : int64 in
+    let address av ev
+    address guest_string let path
+    if path NULL = then 0 EFAULT - return end
+    declare args string VECTOR_LIMIT
+    declare vars string VECTOR_LIMIT
+    if av args guest_vector ! then 0 EFAULT - return end
+    if ev vars guest_vector ! then 0 EFAULT - return end
+    path args vars sys_execve
+end
+
+func guest_time int64 : int64 in
+    let address
+    NULL sys_time let now
+    if address then
+        address 8 guest_range let dest
+        if dest NULL = then 0 EFAULT - return end
+        dest ptr@int64 now !!
+    end
+    now
+end
+
+func guest_syscall int64 ptr@int64 int64 : int64 in
+    let number args arity
+    if arity 0 = then
+        if number SYS_FORK = then
+            sys_fork let pid
+            if pid 0 < then -11 else pid end return
+        end
+    elif arity 1 = then
+        args ?? let a
+        if number SYS_CLOSE = then a guest_close return end
+        if number SYS_BRK = then a change_break return end
+        if number SYS_EXIT = then a exit end
+        if number SYS_TIME = then a guest_time return end
+    elif arity 2 = number SYS_NANOSLEEP = && then
+        args ?? args 1 + ?? guest_sleep return
+    elif arity 3 = then
+        args ?? args 1 + ?? args 2 + ?? let a b c
+        if number SYS_READ = number SYS_WRITE = || then a b c number SYS_READ = guest_transfer return end
+        if number SYS_OPEN = then AT_FDCWD a b c guest_open return end
+        if number SYS_EXECVE = then a b c guest_exec return end
+    elif arity 4 = then
+        args ?? args 1 + ?? args 2 + ?? args 3 + ?? let a b c d
+        if number SYS_OPENAT = then a b c d guest_open return end
+        if number SYS_WAIT4 = then a b c d guest_wait return end
+    end
+    0 ENOSYS -
+end
+
+func start_guest : in
+    sys_fork let pid
+    if pid 0 < then "cannot start interpreter worker" eputs 1 exit end
+    if pid then
+        var status int64
+        status 0 !!
+        pid status 0 NULL sys_wait4 let rc
+        while rc 0 EINTR - = do pid status 0 NULL sys_wait4 let rc end
+        if rc pid != then 1 exit end
+        status ?? 127 & let signal
+        if signal then 128 signal + exit end
+        status ?? 8 >> exit
+    end
+
+    var action Sigaction
+    action 0 sizeof@Sigaction memset
+    action Sigaction.handler SIG_IGN !!
+    if SIGPIPE action NULL 8 sys_rt_sigaction 0 < then
+        "cannot configure interpreter worker" eputs 1 exit
+    end
+
+    STDIN track_fd
+    STDOUT track_fd
+    STDERR track_fd
+end

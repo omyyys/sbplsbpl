@@ -13,5 +13,5 @@ def pytest_addoption(parser):
 
 @pytest.fixture(scope="session")
 def compiler():
-    subprocess.run(["make"], cwd=ROOT, check=True, timeout=120)
-    return ROOT / "sbplsbpl"
+    subprocess.run(["make", "all", "build/hssbpl"], cwd=ROOT, check=True, timeout=120)
+    return ROOT / "build" / "stage2"

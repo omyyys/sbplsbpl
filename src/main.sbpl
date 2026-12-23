@@ -8,7 +8,8 @@ include "codegen.sbpl"
 declare program Instruction LIMIT
 declare branches Branch LIMIT
 declare bindings Binding LIMIT
-declare stack int64 LIMIT
+; A step can push at most one additional value.
+declare stack int64 STEP_LIMIT
 
 var silent bool
 var run_after bool
@@ -19,7 +20,8 @@ func log_msg string string : in
     let file message
     if silent ?? then return end
 
-    "sbplsbpl: " prints file prints ": " prints message puts
+    if interpret_mode ?? then "hssbpl: " else "sbplsbpl: " end prints
+    file prints ": " prints message puts
 end
 
 func parse_options : int64 string in
@@ -65,7 +67,7 @@ func parse_options : int64 string in
     end
 
     if interpreting run unsafe_mode ?? || && then
-        "sbplsbpl: --interpret cannot be combined with --run (-r) or --unsafe" eputs 1 exit
+        "hssbpl: --interpret cannot be combined with --run (-r) or --unsafe" eputs 1 exit
     end
 
     if files 1 != then "sbplsbpl: expected exactly one input file" eputs 1 exit end
@@ -85,6 +87,7 @@ count program branches bindings typecheck
 
 if interpret_mode ?? then
     file "running in interpreter mode" log_msg
+    start_guest
     file first_guest init_arguments
     count program stack bindings interpret
 else

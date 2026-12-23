@@ -1,28 +1,4 @@
-include "memory.sbpl"
-
-define GUEST_IO_LIMIT 1048576
-define EBADF 9
-define EFAULT 14
-define ENOSYS 38
-
-func guest_write int64 int64 int64 : int64 in
-    let fd address count
-    if fd STDIN < fd STDERR > || then 0 EBADF - return end
-    if count 0 = then fd NULL ptr@char 0 sys_write return end
-
-    address count guest_range let data
-    if data NULL = then 0 EFAULT - return end
-    if count GUEST_IO_LIMIT > then GUEST_IO_LIMIT let count end
-    fd data count sys_write
-end
-
-func guest_syscall int64 ptr@int64 int64 : int64 in
-    let number args arity
-    if number SYS_WRITE = arity 3 = && then
-        args ?? args 1 + ?? args 2 + ?? guest_write return
-    end
-    0 ENOSYS -
-end
+include "linux_runtime.sbpl"
 
 func float_op ptr@float64 char : in
     let slot op
@@ -80,6 +56,7 @@ func binary_op int64 int64 ptr@Instruction : int64 in
 end
 
 define CALL_DEPTH 1024
+define STEP_LIMIT 10000000
 
 struct Value in
     object int64
@@ -170,7 +147,7 @@ end
 
 func interpret int64 ptr@Instruction ptr@int64 ptr@Binding : in
     let count code sp bindings
-    sp LIMIT + let limit
+    STEP_LIMIT let steps
     frames let frame
     0 let i
 
@@ -187,11 +164,8 @@ func interpret int64 ptr@Instruction ptr@int64 ptr@Binding : in
 
         op OP_ARGC = op OP_ARGV = || op OP_ENVP = || let input
 
-        if sp limit = then
-            if input op PUSH_INT = || op PUSH_CHAR = || op PUSH_STRING = || op IDENT = || op OP_DUP = || op OP_OVER = || then
-                ins Instruction.pos "data stack capacity exceeded" runtime_error
-            end
-        end
+        steps ins Instruction.steps ?? int64 - let steps
+        if steps 0 < then ins Instruction.pos "step limit exceeded" runtime_error end
 
         if op OP_FUNC = then
             functions ins Instruction.value ?? + Function.finish ?? let i
@@ -210,7 +184,13 @@ func interpret int64 ptr@Instruction ptr@int64 ptr@Binding : in
         elif op OP_THEN = op OP_DO = || then
             sp 1 - let sp
 
-            if sp ?? 0 = then ins Instruction.value ?? let i end
+            if sp ?? 0 = then
+                ins Instruction.value ?? let i
+                if code i + Instruction.op ?? OP_ELIF = then
+                    steps 1 - let steps
+                    if steps 0 < then code i + Instruction.pos "step limit exceeded" runtime_error end
+                end
+            end
 
         elif op OP_IF = then
             ; A previous iteration may have taken a different path.
@@ -224,7 +204,10 @@ func interpret int64 ptr@Instruction ptr@int64 ptr@Binding : in
                 bindings head + Binding.previous ?? let head
             end
 
-        elif op OP_ELIF = op OP_ELSE = || op OP_LOOP = || then
+        elif op OP_LOOP = then
+            ins Instruction.value ?? 1 - let i
+
+        elif op OP_ELIF = op OP_ELSE = || then
             ins Instruction.value ?? let i
 
         elif op PUSH_INT = op PUSH_CHAR = || then
@@ -310,7 +293,7 @@ func interpret int64 ptr@Instruction ptr@int64 ptr@Binding : in
             sp 1 - let sp
 
             if op PRINT_INT = then
-                sp ?? print
+                if STDOUT guest_fd? then sp ?? print end
 
             else
                 sp 1 - dup ?? sp ?? ins binary_op !!

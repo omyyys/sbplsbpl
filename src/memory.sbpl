@@ -81,9 +81,50 @@ func release_locals int64 : in
     block_count dest !!
 end
 
-func guest_range int64 int64 : ptr@char in
-    let address width
-    if width 0 <= then NULL ptr@char return end
+define HEAP_BASE 1073741824
+define HEAP_LIMIT 268435456
+define MADV_DONTNEED 4
+
+var heap_data ptr@char
+var heap_size int64
+
+func change_break int64 : int64 in
+    let requested
+    heap_size ?? let old
+    if requested HEAP_BASE < requested HEAP_BASE HEAP_LIMIT + > || then
+        HEAP_BASE old + return
+    end
+
+    requested HEAP_BASE - let size
+    if size old > heap_data ?? NULL = && then
+        NULL HEAP_LIMIT 3 34 -1 0 sys_mmap let data
+        if data int64 0 < then HEAP_BASE return end
+        heap_data data ptr@char !!
+    end
+
+    if size old < then
+        size PAGE_SIZE 1 - + 0 PAGE_SIZE - & let page
+        heap_data ?? size + 0 page size - memset
+        if page old < then
+            if heap_data ?? page + old page - MADV_DONTNEED sys_madvise 0 < then
+                heap_data ?? page + 0 old page - memset
+            end
+        end
+    end
+
+    heap_size size !!
+    requested
+end
+
+func guest_region int64 : int64 ptr@char in
+    let address
+    if address MEMORY_BASE < then
+        if address HEAP_BASE >= address HEAP_BASE heap_size ?? + < && then
+            address HEAP_BASE - let offset
+            heap_data ?? offset + heap_size ?? offset - return
+        end
+        NULL ptr@char 0 return
+    end
 
     0 let low
     block_count ?? let high
@@ -95,13 +136,32 @@ func guest_range int64 int64 : ptr@char in
 
         if address base < then
             mid let high
-        elif address base - block Block.size ?? width - <= then
-            block Block.data ?? address base - + return
+        elif address base - block Block.size ?? < then
+            address base - let offset
+            block Block.data ?? offset + block Block.size ?? offset - return
         else
             mid 1 + let low
         end
     end
 
+    NULL ptr@char 0
+end
+
+func guest_range int64 int64 : ptr@char in
+    let address width
+    if width 0 <= then NULL ptr@char return end
+    address guest_region let data remaining
+    if width remaining > then NULL ptr@char else data end
+end
+
+func guest_string int64 : string in
+    guest_region let data remaining
+    if remaining 131072 > then 131072 let remaining end
+    0 let i
+    while i remaining < do
+        if data i + ?? 0 = then data return end
+        i 1 + let i
+    end
     NULL ptr@char
 end
 

@@ -62,6 +62,7 @@ define OP_LOOP 'J'
 
 struct Instruction in
     op char
+    steps char
     value int64
     word ptr@char
     length int64
@@ -573,6 +574,12 @@ func parse ptr@Lexer ptr@Instruction : int64 in
         end
 
         ins Instruction.op ?? let op
+
+        if op OP_FUNC = op OP_END = || op OP_ELSE = || op OP_ELIF = || op OP_THEN = || op OP_DO = || then
+            ins Instruction.steps 0 char !!
+        else
+            ins Instruction.steps 1 char !!
+        end
 
         if op OP_STRUCT = op OP_FUNC = || active top 0 >= || && then ins unexpected_keyword end
 

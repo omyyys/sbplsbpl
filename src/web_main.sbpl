@@ -1,0 +1,16 @@
+define LIMIT 65536
+define SOURCE_LIMIT 262144
+
+include "frontend.sbpl"
+include "web_runtime.sbpl"
+
+func guest_fd? int64 : bool in STDOUT = end
+func guest_syscall int64 ptr@int64 int64 : int64 in web_syscall end
+
+if argc 2 < then "usage: sbpl.wasm FILE [ARGS...]" eputs 1 exit end
+wasi_host true !!
+silent true !!
+argv 1 + ?? let file
+file load_program let count
+file 2 init_arguments
+count program stack bindings interpret

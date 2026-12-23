@@ -47,7 +47,7 @@ func allocate_object ptr@Instruction bool : int64 in
     ins 1 + Instruction.value ?? let size
     if size 0 = then ins Instruction.pos "invalid allocation size" runtime_error end
 
-    if size PAGE_SIZE < then
+    if size PAGE_SIZE < wasi_host ?? || then
         size 1 calloc ptr@char
     else
         ; Anonymous mappings keep untouched pages of large arrays sparse.
@@ -68,7 +68,7 @@ func release_locals int64 : in
         if block Block.local ?? then
             block Block.data ?? let data
             block Block.size ?? let size
-            if size PAGE_SIZE < then data free
+            if size PAGE_SIZE < wasi_host ?? || then data free
             else data size sys_munmap drop end
         else
             ; A literal first encountered in this call outlives it.
@@ -87,6 +87,7 @@ define MADV_DONTNEED 4
 
 var heap_data ptr@char
 var heap_size int64
+var heap_capacity int64
 
 func change_break int64 : int64 in
     let requested
@@ -96,6 +97,20 @@ func change_break int64 : int64 in
     end
 
     requested HEAP_BASE - let size
+    if wasi_host ?? then
+        if size heap_capacity ?? > then
+            PAGE_SIZE let capacity
+            while capacity size < do capacity 2 * let capacity end
+            heap_data ?? capacity realloc ptr@char let data
+            if data NULL = then HEAP_BASE old + return end
+            heap_data data !!
+            heap_capacity capacity !!
+        end
+        if size old > then heap_data ?? old + 0 size old - memset end
+        heap_size size !!
+        requested return
+    end
+
     if size old > heap_data ?? NULL = && then
         NULL HEAP_LIMIT 3 34 -1 0 sys_mmap let data
         if data int64 0 < then HEAP_BASE return end

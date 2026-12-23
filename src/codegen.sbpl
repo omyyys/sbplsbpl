@@ -301,7 +301,7 @@ func layout_frames int64 ptr@Instruction ptr@Binding : in
 
         if op OP_FUNC = then
             ins Instruction.value ?? let fn
-            frame_sizes fn + functions fn + Function.locals ?? 8 * !!
+            if wasm_target ?? ! then frame_sizes fn + functions fn + Function.locals ?? 8 * !! end
 
         elif op storage_op? then
             ins 1 + Instruction.value ?? let size
@@ -539,12 +539,11 @@ include "wasm_codegen.sbpl"
 func compile_program string int64 ptr@Instruction ptr@Binding : in
     let file count code bindings
     count code mark_reachable
+    count code bindings layout_frames
     file output_path let exe
     if wasm_target ?? then
-        count code check_wasm
+        count code layout_wasm
         if output_file ?? NULL = then exe ".wasm" suffix_path let exe end
-    else
-        count code bindings layout_frames
     end
 
     if wasm_target ?? then exe wat_path else exe ".asm" suffix_path end let asm

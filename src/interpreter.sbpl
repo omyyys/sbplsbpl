@@ -1,4 +1,4 @@
-include "linux_runtime.sbpl"
+include "memory.sbpl"
 
 func float_op ptr@float64 char : in
     let slot op
@@ -147,6 +147,8 @@ end
 
 func interpret int64 ptr@Instruction ptr@int64 ptr@Binding : in
     let count code sp bindings
+    sp let base
+    LIMIT let slots
     STEP_LIMIT let steps
     frames let frame
     0 let i
@@ -166,6 +168,16 @@ func interpret int64 ptr@Instruction ptr@int64 ptr@Binding : in
 
         steps ins Instruction.steps ?? int64 - let steps
         if steps 0 < then ins Instruction.pos "step limit exceeded" runtime_error end
+
+        if sp base slots + = then
+            slots 2 * sizeof(int64) * malloc ptr@int64 let next
+            if next NULL = then ins Instruction.pos "cannot grow data stack" runtime_error end
+            next base slots sizeof(int64) * memcpy
+            if slots LIMIT != then base free end
+            next let base
+            base slots + let sp
+            slots 2 * let slots
+        end
 
         if op OP_FUNC = then
             functions ins Instruction.value ?? + Function.finish ?? let i

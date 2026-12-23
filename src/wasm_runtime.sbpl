@@ -1,0 +1,167 @@
+func wasm_runtime_imports : in
+    if wasm_calls 3 + ?? then
+        "  (import \"wasi_snapshot_preview1\" \"fd_read\" (func $fd_read (param i32 i32 i32 i32) (result i32)))" line
+    end
+    if wasm_calls 4 + ?? then
+        "  (import \"wasi_snapshot_preview1\" \"path_open\" (func $open (param i32 i32 i32 i32 i32 i64 i64 i32 i32) (result i32)))" line
+        "  (import \"wasi_snapshot_preview1\" \"fd_fdstat_get\" (func $stat (param i32 i32) (result i32)))" line
+    end
+    if wasm_calls 1 + ?? wasm_calls 4 + ?? || then
+        "  (import \"wasi_snapshot_preview1\" \"fd_close\" (func $close (param i32) (result i32)))" line
+    end
+    if wasm_calls 1 + ?? then
+        "  (import \"wasi_snapshot_preview1\" \"proc_exit\" (func $exit (param i32)))" line
+        "  (import \"wasi_snapshot_preview1\" \"clock_time_get\" (func $clock (param i32 i64 i32) (result i32)))" line
+    end
+end
+
+; Keep a gap for growing call frames below the first program break.
+define WASM_FRAME_SPACE 16777216
+
+func wasm_break : in
+    "  (global $heap (mut i64) (i64.const " WASM_MEMORY_LIMIT "))" indexed
+    "  (global $brk (mut i64) (i64.const 0))" line
+    "  (func $change_break (param $p i64) (result i64)" line
+    "    global.get $brk i64.eqz if" line
+    "      global.get $next i64.const " WASM_FRAME_SPACE " i64.add" indexed
+    "      i64.const 65535 i64.add i64.const -65536 i64.and global.set $heap" line
+    "      global.get $heap i64.const " WASM_MEMORY_LIMIT " i64.ge_u if i64.const 0 return end" indexed
+    "      global.get $heap global.set $brk" line
+    "    end" line
+    "    local.get $p global.get $heap i64.sub i64.const " HEAP_LIMIT " i64.gt_u if global.get $brk return end" indexed
+    "    local.get $p call $grow i32.eqz if global.get $brk return end" line
+    "    local.get $p global.get $brk i64.lt_u if" line
+    "      local.get $p i32.wrap_i64 i32.const 0" line
+    "      global.get $brk local.get $p i64.sub i32.wrap_i64 memory.fill" line
+    "    end" line
+    "    local.get $p global.set $brk local.get $p)" line
+end
+
+func wasm_sys1 : in
+    wasm_break
+    "  (func $sys1 (param $a i64) (param $nr i64) (result i64)" line
+    "    local.get $nr i64.const " SYS_CLOSE " i64.eq if" indexed
+    "      local.get $a i64.const 2147483647 i64.gt_u if i64.const -9 return end" line
+    "      local.get $a i32.wrap_i64 call $close call $errno return" line
+    "    end" line
+    "    local.get $nr i64.const " SYS_BRK " i64.eq if local.get $a call $change_break return end" indexed
+    "    local.get $nr i64.const " SYS_EXIT " i64.eq if" indexed
+    "      local.get $a i32.wrap_i64 i32.const 255 i32.and call $exit unreachable" line
+    "    end" line
+    "    local.get $nr i64.const " SYS_TIME " i64.eq if" indexed
+    "      i32.const 0 i64.const 1000000000 i32.const 48 call $clock if i64.const -5 return end" line
+    "      i32.const 48 i64.load i64.const 1000000000 i64.div_u local.set $nr" line
+    "      local.get $a i64.const 0 i64.ne if" line
+    "        local.get $a i64.const 8 call $valid i32.eqz if i64.const -14 return end" line
+    "        local.get $a i32.wrap_i64 local.get $nr i64.store" line
+    "      end local.get $nr return" line
+    "    end i64.const -38)" line
+end
+
+func wasm_runtime : in
+    if needs_print ?? wasm_calls 1 + ?? || wasm_calls 3 + ?? || wasm_calls 4 + ?? || then
+        wasm_errno
+    end
+    if wasm_calls 1 + ?? wasm_calls 3 + ?? || wasm_calls 4 + ?? || then
+        "  (func $valid (param $ptr i64) (param $len i64) (result i32)" line
+        "    (local $end i64)" line
+        "    memory.size i64.extend_i32_u i64.const 16 i64.shl local.set $end" line
+        "    local.get $ptr i64.const " WASM_STACK_END " i64.ge_u" indexed
+        "    local.get $ptr local.get $end i64.le_u i32.and" line
+        "    local.get $len local.get $end local.get $ptr i64.sub i64.le_u i32.and)" line
+    end
+    if wasm_calls 1 + ?? then wasm_sys1 end
+    if needs_print ?? wasm_calls 3 + ?? || then wasm_transfer end
+    if wasm_calls 3 + ?? then wasm_sys3 end
+    if wasm_calls 4 + ?? then wasm_sys4 end
+end
+
+func wasm_syscall int64 : in
+    let n
+    if n 1 = then
+        "    call $pop call $pop call $sys1 call $push" line
+    elif n 3 = then
+        "    call $pop call $pop call $pop call $pop call $sys3 call $push" line
+    elif n 4 = then
+        "    call $pop drop call $pop call $pop call $pop call $pop call $sys4 call $push" line
+    else
+        while n do
+            "    call $pop drop" line
+            n 1 - let n
+        end
+        "    call $pop drop i64.const -38 call $push" line
+    end
+end
+
+func wasm_errno : in
+    "  (func $errno (param $e i32) (result i64)" line
+    "    local.get $e i32.eqz if i64.const 0 return end" line
+    "    local.get $e i32.const 8 i32.eq if i64.const -9 return end" line
+    "    local.get $e i32.const 44 i32.eq if i64.const -2 return end" line
+    "    local.get $e i32.const 31 i32.eq if i64.const -21 return end" line
+    "    local.get $e i32.const 54 i32.eq if i64.const -20 return end" line
+    "    local.get $e i32.const 28 i32.eq if i64.const -22 return end" line
+    "    local.get $e i32.const 2 i32.eq local.get $e i32.const 76 i32.eq i32.or if i64.const -13 return end" line
+    "    i64.const -5)" line
+end
+
+func wasm_transfer : in
+    "  (func $transfer (param $fd i64) (param $ptr i64) (param $len i64) (param $read i32) (result i64)" line
+    "    (local $err i32)" line
+    "    i32.const 0 local.get $ptr i64.store32" line
+    "    i32.const 4 local.get $len i64.store32" line
+    if wasm_calls 3 + ?? then
+        "    local.get $read if (result i32)" line
+        "      local.get $fd i32.wrap_i64 i32.const 0 i32.const 1 i32.const 8 call $fd_read" line
+        "    else" line
+    end
+    "      local.get $fd i32.wrap_i64 i32.const 0 i32.const 1 i32.const 8 call $fd_write" line
+    if wasm_calls 3 + ?? then "    end" line end
+    "    local.tee $err if local.get $err call $errno return end" line
+    "    i32.const 8 i64.load32_u)" line
+end
+
+func wasm_sys3 : in
+    "  (func $sys3 (param $len i64) (param $ptr i64) (param $fd i64) (param $nr i64) (result i64)" line
+    "    local.get $nr i64.const 1 i64.gt_u if i64.const -38 return end" line
+    "    local.get $fd i64.const 2147483647 i64.gt_u if i64.const -9 return end" line
+    "    local.get $fd i64.const 3 i64.le_u if" line
+    "      local.get $nr i64.eqz if" line
+    "        local.get $fd i64.const 0 i64.ne if i64.const -9 return end" line
+    "      else" line
+    "        local.get $fd i64.const 1 i64.sub i64.const 1 i64.gt_u if i64.const -9 return end" line
+    "      end" line
+    "    end" line
+    "    local.get $len i64.eqz if i64.const 0 return end" line
+    "    local.get $ptr local.get $len call $valid i32.eqz if i64.const -14 return end" line
+    "    local.get $fd local.get $ptr local.get $len local.get $nr i64.eqz call $transfer)" line
+end
+
+; WASI fd 3 is the preopened working directory. Only request the rights needed for this open.
+func wasm_sys4 : in
+    "  (func $sys4 (param $flags i64) (param $path i64) (param $dir i64) (param $nr i64) (result i64)" line
+    "    (local $n i32) (local $err i32) (local $fd i32) (local $rights i64)" line
+    "    local.get $nr i64.const " SYS_OPENAT " i64.ne if i64.const -38 return end" indexed
+    "    local.get $dir i64.const -100 i64.ne if i64.const -9 return end" line
+    "    local.get $flags i64.const " O_CREAT O_TRUNC | O_APPEND | 3 | ~ " i64.and i64.const 0 i64.ne if i64.const -22 return end" indexed
+    "    block loop" line
+    "      local.get $path local.get $n i64.extend_i32_u i64.add i64.const 1 call $valid i32.eqz if i64.const -14 return end" line
+    "      local.get $path i32.wrap_i64 local.get $n i32.add i32.load8_u i32.eqz br_if 1" line
+    "      local.get $n i32.const 1 i32.add local.tee $n i32.const 4096 i32.ge_u if i64.const -36 return end" line
+    "      br 0" line
+    "    end end" line
+    "    local.get $flags i64.const 1 i64.and i64.eqz if i64.const 2 local.set $rights end" line
+    "    local.get $flags i64.const 3 i64.and i64.const 0 i64.ne if" line
+    "      local.get $rights i64.const 64 i64.or local.set $rights" line
+    "    end" line
+    "    i32.const 3 i32.const 1 local.get $path i32.wrap_i64 local.get $n" line
+    "    local.get $flags i32.wrap_i64 i32.const 6 i32.shr_u i32.const 9 i32.and" line
+    "    local.get $rights i64.const 0" line
+    "    local.get $flags i32.wrap_i64 i32.const 10 i32.shr_u i32.const 1 i32.and" line
+    "    i32.const 0 call $open local.tee $err if local.get $err call $errno return end" line
+    "    i32.const 0 i32.load local.tee $fd i32.const 16 call $stat local.set $err" line
+    "    local.get $err i32.const 16 i32.load8_u i32.const 3 i32.eq i32.or if" line
+    "      local.get $fd call $close drop" line
+    "      local.get $err if local.get $err call $errno return end i64.const -21 return" line
+    "    end local.get $fd i64.extend_i32_u)" line
+end

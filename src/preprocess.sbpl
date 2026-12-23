@@ -2,9 +2,11 @@ define PATH_LIMIT 4096
 define S_IFMT 61440
 define S_IFDIR 16384
 
-declare source char LIMIT 1 +
+var wasi_host bool
+
+declare source char SOURCE_LIMIT 1 +
 ; Unread input grows backwards, with each included file just before its parent.
-declare pending char LIMIT 2 * 1 +
+declare pending char SOURCE_LIMIT 2 * 1 +
 declare parents Lexer LIMIT
 var include_depth int64
 declare included string LIMIT
@@ -17,12 +19,14 @@ func read_source string int64 : int64 in
     1 let n
 
     while n 0 > do
-        fd source size + LIMIT 1 + size - fread let n
+        fd source size + SOURCE_LIMIT 1 + size - fread let n
 
         if n 0 < then file "cannot read input" file_error end
         size n + let size
 
-        if size LIMIT > then file "input exceeds 64 KiB" file_error end
+        if size SOURCE_LIMIT > then
+            file if SOURCE_LIMIT 65536 = then "input exceeds 64 KiB" else "input exceeds 256 KiB" end file_error
+        end
     end
 
     fd sys_close drop
@@ -67,9 +71,34 @@ func included? string : bool in
     false
 end
 
-func remember_file int64 : string in
+func relative_path string string : in
+    let name path
+    path let p
+    while name ?? do
+        if name ?? '/' = then name 1 + let name
+        else
+            name let start
+            while name ?? 0 != name ?? '/' != && do name 1 + let name end
+            name start - let len
+            if len 2 = start ?? '.' = && start 1 + ?? '.' = && then
+                if p path > then
+                    p 1 - let p
+                    while p path > p ?? '/' != && do p 1 - let p end
+                end
+            elif len 1 != start ?? '.' != || then
+                if p path != then p '/' !! p 1 + let p end
+                p start len memcpy
+                p len + let p
+            end
+        end
+    end
+    p '\0' !!
+end
+
+func remember_file int64 string : string in
+    let fd name
     declare path char PATH_LIMIT
-    path fd_path
+    if wasi_host ?? then name path relative_path else fd path fd_path end
     if path included? then NULL ptr@char return end
 
     file_count ?? let i
@@ -85,9 +114,9 @@ func open_source ptr@Lexer string : in
     file fopenr let fd
     if fd 0 < then file "cannot open input" file_error end
 
-    fd remember_file drop
+    fd file remember_file drop
     file fd read_source let size
-    pending LIMIT 2 * + size - let start
+    pending SOURCE_LIMIT 2 * + size - let start
     start source size 1 + memcpy
     lexer file start size init_lexer
 end
@@ -103,15 +132,19 @@ end
 func open_candidate string : int64 in
     fopenr let fd
     if fd 0 < then fd return end
-    if fd directory? then fd sys_close drop -1 return end
+    if wasi_host ?? ! then
+        if fd directory? then fd sys_close drop -1 return end
+    end
     fd
 end
 
-func open_include string string : int64 in
-    let parent name
-    if name ?? '/' = then name open_candidate return end
+func open_include string string string : int64 in
+    let parent name path
+    if name ?? '/' = then
+        if wasi_host ?? then -1 return end
+        name open_candidate return
+    end
 
-    declare path char PATH_LIMIT
     parent '/' strrchr let slash
     0 let dir_len
     if slash NULL != then slash parent - 1 + let dir_len end
@@ -123,8 +156,11 @@ func open_include string string : int64 in
         if fd 0 >= then fd return end
     end
 
-    "/proc/self/exe" path read_link
-    path '/' strrchr 1 + let dir
+    if wasi_host ?? then path
+    else
+        "/proc/self/exe" path read_link
+        path '/' strrchr 1 +
+    end let dir
     if dir path - 4 + name strlen + PATH_LIMIT >= then -1 return end
     dir "std/" strcpy
     dir 4 + name strcpy
@@ -152,13 +188,14 @@ func process_include ptr@Lexer : in
     lexer line_end
     if lexer current '\n' = then lexer advance end
 
-    lexer Lexer.pos Position.file ?? name open_include let fd
+    declare candidate char PATH_LIMIT
+    lexer Lexer.pos Position.file ?? name candidate open_include let fd
     if fd 0 < then
         lexer Lexer.pos "error" diagnostic
         "include file not found: " eprints name eputs 1 exit
     end
 
-    fd remember_file let path
+    fd candidate remember_file let path
     if path NULL = then fd sys_close drop return end
 
     path fd read_source let size

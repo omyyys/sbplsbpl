@@ -1,9 +1,6 @@
-include "memory.sbpl"
+include "web_runtime.sbpl"
 
 define GUEST_IO_LIMIT 1048576
-define EBADF 9
-define EFAULT 14
-define ENOSYS 38
 define EINTR 4
 
 var descriptors ptr@char
@@ -28,6 +25,7 @@ end
 
 func guest_fd? int64 : bool in
     let fd
+    if wasi_host ?? then fd STDOUT = return end
     if fd 0 < fd descriptor_count ?? >= || then false return end
     descriptors ?? fd + ?? int64
 end
@@ -121,18 +119,8 @@ func guest_exec int64 int64 int64 : int64 in
     path args vars sys_execve
 end
 
-func guest_time int64 : int64 in
-    let address
-    NULL sys_time let now
-    if address then
-        address 8 guest_range let dest
-        if dest NULL = then 0 EFAULT - return end
-        dest ptr@int64 now !!
-    end
-    now
-end
-
 func guest_syscall int64 ptr@int64 int64 : int64 in
+    if wasi_host ?? then web_syscall return end
     let number args arity
     if arity 0 = then
         if number SYS_FORK = then

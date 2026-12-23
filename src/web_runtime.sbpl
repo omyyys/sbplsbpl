@@ -1,0 +1,42 @@
+include "memory.sbpl"
+
+define EBADF 9
+define EFAULT 14
+define ENOSYS 38
+
+func guest_time int64 : int64 in
+    let address
+    NULL sys_time let now
+    if address then
+        address 8 guest_range let dest
+        if dest NULL = then 0 EFAULT - return end
+        dest ptr@int64 now !!
+    end
+    now
+end
+
+func web_syscall int64 ptr@int64 int64 : int64 in
+    let number args arity
+    if arity 1 = then
+        args ?? let a
+        if number SYS_BRK = then a change_break return end
+        if number SYS_EXIT = then a exit end
+        if number SYS_TIME = then a guest_time return end
+    elif arity 3 = then
+        args ?? args 1 + ?? args 2 + ?? let fd address count
+        if number SYS_READ = then
+            if fd STDIN != then 0 EBADF - return end
+        elif number SYS_WRITE = then
+            if fd STDOUT != fd STDERR != && then 0 EBADF - return end
+            if count 65536 > then 65536 let count end
+        else 0 ENOSYS - return end
+
+        if count 0 = then 0 return end
+        address count guest_range let data
+        if data NULL = then 0 EFAULT - return end
+        if count 65536 > then 65536 let count end
+        fd data count
+        if number SYS_READ = then sys_read else sys_write end return
+    end
+    0 ENOSYS -
+end

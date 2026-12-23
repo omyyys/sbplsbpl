@@ -1,8 +1,13 @@
 SOURCES := Makefile $(wildcard src/*.sbpl std/*.sbpl)
 
-.PHONY: all bootstrap verify test install rollback
+.PHONY: all bootstrap verify test install rollback wasm
 
 all: build/stage2 build/stage2.asm
+
+wasm: build/sbpl.wasm
+
+build/sbpl.wasm: build/stage2 $(SOURCES)
+	build/stage2 --target wasm -o $@ src/web_main.sbpl
 
 ifeq ($(wildcard sbpl),)
 sbpl: bootstrap

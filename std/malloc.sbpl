@@ -93,7 +93,7 @@ func realloc ptr@any int64 : ptr@any in
     new_size malloc let new_block
     if new_block NULL = then NULL return end
 
-    new_block old_block old_size memcpy
+    new_block old_block if old_size new_size < then old_size else new_size end memcpy
     old_block free
 
     new_block

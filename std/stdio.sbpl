@@ -88,7 +88,7 @@ func drain_stdin_line : in
     drain '\0' !!
 
     while drain ?? '\n' != do
-        STDIN drain 1 fread drop
+        if STDIN drain 1 fread 0 <= then return end
     end
 end
 

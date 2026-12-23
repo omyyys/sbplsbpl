@@ -1,0 +1,47 @@
+include "stdio.sbpl"
+include "lower.sbpl"
+include "typecheck.sbpl"
+include "interpreter.sbpl"
+
+declare program Instruction LIMIT
+declare branches Branch LIMIT
+declare bindings Binding LIMIT
+
+declare stack int64 LIMIT
+
+var unsafe_mode bool
+var silent bool
+
+func log_msg string string : in
+    let file message
+    if silent ?? then return end
+
+    "sbpl: " prints
+    file prints ": " prints message puts
+end
+
+func validate_pending : in
+    if next_check ?? NULL != then checks next_check ?? validate end
+end
+
+; A fatal lowering error must not hide an earlier validation failure
+func lowering_diagnostic ptr@Instruction : in
+    validate_pending
+    Instruction.pos "type error" diagnostic
+end
+
+func load_program string : int64 in
+    let file
+    var lexer Lexer
+    lexer file open_source
+    lexer program parse let count
+
+    if unsafe_mode ?? ! then
+        file "checking types" log_msg
+        next_check checks !!
+    end
+
+    count program branches bindings lower_program
+    validate_pending
+    count
+end

@@ -383,7 +383,7 @@ func lex_token ptr@Lexer ptr@Token : bool in
 end
 
 ; Expansions reuse consumed input. Instructions retain their text through execution.
-declare token_text char LIMIT 2 *
+declare token_text char SOURCE_LIMIT 2 *
 var token_count int64
 var text_size int64
 
@@ -395,7 +395,11 @@ func keep_token ptr@Token : in
 
     if token_count ?? LIMIT = then tok Token.pos "too many tokens" lexer_error end
     token_count dup ?? 1 + !!
-    if text_size ?? len + LIMIT 2 * > then tok Token.pos "expanded program exceeds 128 KiB" lexer_error end
+    if text_size ?? len + SOURCE_LIMIT 2 * > then
+        tok Token.pos
+        if SOURCE_LIMIT 65536 = then "expanded program exceeds 128 KiB" else "expanded program exceeds 512 KiB" end
+        lexer_error
+    end
 
     if kind TOK_WORD = kind TOK_OP = || kind TOK_STRING = || then
         token_text text_size ?? + let dest

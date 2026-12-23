@@ -27,6 +27,7 @@ After editing the compiler, use `make` to rebuild `build/stage2` and try your ch
 | `make install` | Run verification, then replace `./sbpl` with stage 2. |
 | `make rollback` | Restore the previous compiler from `build/previous` if available. |
 | `make bootstrap` | Rebuild `./sbpl` with the Haskell compiler. |
+| `make wasm` | Build the playground interpreter as `build/sbpl.wasm`. |
 
 ## Run a program
 
@@ -55,6 +56,7 @@ The interpreter uses the same parser and type checker and runs the program direc
 
 | Option | Effect |
 | --- | --- |
+| `--target TARGET` | Select `x86_64` (default) or `wasm` (WebAssembly with WASI). The Wasm target uses `wat2wasm` to assemble and Wasmtime for `--run`. |
 | `-o FILE`, `--output FILE` | Write the executable to `FILE`. The parent directory must exist. |
 | `-r`, `--run` | Run the generated executable after compilation. |
 | `-s`, `--silent` | Suppress compiler and interpreter status messages. |

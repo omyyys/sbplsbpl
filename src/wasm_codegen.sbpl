@@ -31,27 +31,118 @@ func run_wasm string : in
     binary "cannot run WebAssembly module" file_error
 end
 
-var wasm_write bool
+; WASI scratch space occupies bytes 0..63, followed by the SBPL data stack.
+define WASM_STACK_END LIMIT 8 * 64 +
+define WASM_MEMORY_LIMIT 4294967296
 
-func check_wasm int64 ptr@Instruction : in
+declare wasm_calls bool MAX_SYSCALL_ARGS 1 +
+var wasm_frames bool
+var wasm_data_end int64
+var wasm_argc bool
+var wasm_argv bool
+var wasm_envp bool
+
+func layout_wasm int64 ptr@Instruction : in
     let count code
+    WASM_STACK_END let addr
     0 let i
     while i count < do
         if reachable i + ?? then
             code i + let ins
             ins Instruction.op ?? let op
-            op FLOAT_BINARY = op FLOAT_TO_INT = || op CAST_FLOAT = || let float_op
-            if op storage_op? op OP_ARGC = || op OP_ARGV = || op OP_ENVP = || float_op || then
-                ins "codegen error" "unsupported WebAssembly operation: " identifier_error
+            if op storage_op? then
+                if object_offsets i + ?? then
+                    wasm_frames true !!
+                else
+                    addr align_up let addr
+                    object_offsets i + addr !!
+                    addr ins 1 + Instruction.value ?? align_up + let addr
+                end
+            elif op PUSH_STRING = then
+                ins intern_literal let first
+                if ins first = then
+                    ins Instruction.value addr !!
+                    addr ins Instruction.length ?? 1 + + let addr
+                else ins Instruction.value first Instruction.value ?? !! end
+            elif op OP_ARGC = then wasm_argc true !!
+            elif op OP_ARGV = then wasm_argv true !!
+            elif op OP_ENVP = then wasm_envp true !!
+            elif op OP_SYSCALL = then wasm_calls ins Instruction.value ?? + true !!
             end
-            if op OP_SYSCALL = ins Instruction.value ?? 3 = && then wasm_write true !! end
+            if addr WASM_MEMORY_LIMIT > then ins "WebAssembly data exceeds 4 GiB" type_error end
         end
         i 1 + let i
     end
+    wasm_data_end addr align_up !!
 end
 
-; Bytes 0..11 hold the WASI iovec and byte count, 16..39 hold decimal output.
-define WASM_STACK_END LIMIT 8 * 64 +
+func wasm_reserve : in
+    "  (global $next (mut i64) (i64.const " wasm_data_end ?? "))" indexed
+    "  (func $grow (param $end i64) (result i32)" line
+    "    (local $pages i32)" line
+    "    local.get $end i64.const " WASM_MEMORY_LIMIT " i64.gt_u if i32.const 0 return end" indexed
+    "    local.get $end i64.const 65535 i64.add i64.const 16 i64.shr_u i32.wrap_i64" line
+    "    memory.size i32.sub local.tee $pages i32.const 0 i32.gt_s if" line
+    "      local.get $pages memory.grow i32.const -1 i32.ne return" line
+    "    end i32.const 1)" line
+    "  (func $reserve (param $size i64) (result i64)" line
+    "    (local $end i64)" line
+    "    global.get $next local.get $size i64.add local.set $end" line
+    if wasm_calls 1 + ?? then
+        ; A large frame may have to skip over the entire heap reservation.
+        "    local.get $end global.get $heap i64.gt_u global.get $next global.get $heap i64.le_u i32.and if" line
+        "      global.get $heap i64.const " HEAP_LIMIT " i64.add global.set $next" indexed
+        "      global.get $next local.get $size i64.add local.set $end" line
+        "    end" line
+    end
+    "    local.get $end call $grow i32.eqz if unreachable end" line
+    "    global.get $next local.get $end global.set $next)" line
+end
+
+func wasm_input_import string : in
+    let name
+    "  (import \"wasi_snapshot_preview1\" \"" emit name emit "\" (func $" emit
+    name emit " (param i32 i32) (result i32)))" line
+end
+
+func wasm_vector string string : in
+    let getter dest
+    "    i32.const 40 i64.load32_u local.tee $count" line
+    "    i64.const 8 i64.mul i64.const 8 i64.add local.tee $slots" line
+    "    i32.const 44 i64.load32_u i64.const 7 i64.add i64.const -8 i64.and i64.add" line
+    "    call $reserve local.tee $base global.set $" emit dest line
+    "    local.get $base i32.wrap_i64" line
+    "    local.get $base local.get $slots i64.add i32.wrap_i64" line
+    "    call $" emit getter emit " if unreachable end" line
+
+    ; Widen the WASI pointers in place, starting at the end to avoid overwriting unread entries.
+    "    local.get $base local.get $count i64.const 8 i64.mul i64.add i32.wrap_i64" line
+    "    i64.const 0 i64.store" line
+    "    block loop" line
+    "      local.get $count i64.eqz br_if 1" line
+    "      local.get $count i64.const 1 i64.sub local.set $count" line
+    "      local.get $base local.get $count i64.const 8 i64.mul i64.add i32.wrap_i64" line
+    "      local.get $base local.get $count i64.const 4 i64.mul i64.add i32.wrap_i64" line
+    "      i64.load32_u i64.store br 0" line
+    "    end end" line
+end
+
+func wasm_inputs : in
+    if wasm_argc ?? then "  (global $argc (mut i64) (i64.const 0))" line end
+    if wasm_argv ?? then "  (global $argv (mut i64) (i64.const 0))" line end
+    if wasm_envp ?? then "  (global $envp (mut i64) (i64.const 0))" line end
+    "  (func $inputs (local $count i64) (local $slots i64) (local $base i64)" line
+    if wasm_argc ?? wasm_argv ?? || then
+        "    i32.const 40 i32.const 44 call $args_sizes_get if unreachable end" line
+        if wasm_argc ?? then "    i32.const 40 i64.load32_u global.set $argc" line end
+        if wasm_argv ?? then "args_get" "argv" wasm_vector end
+    end
+    if wasm_envp ?? then
+        "    i32.const 40 i32.const 44 call $environ_sizes_get if unreachable end" line
+        "environ_get" "envp" wasm_vector
+    end
+    "  )" line
+end
 
 func wasm_stack : in
     "  (global $sp (mut i32) (i32.const 64))" line
@@ -65,21 +156,7 @@ func wasm_stack : in
     "    global.get $sp i64.load)" line
 end
 
-func wasm_io : in
-    "  (func $write (param $fd i64) (param $ptr i64) (param $len i64) (result i64)" line
-    "    (local $end i64) (local $err i32)" line
-    "    local.get $fd i64.const 1 i64.sub i64.const 1 i64.gt_u if i64.const -9 return end" line
-    "    memory.size i64.extend_i32_u i64.const 16 i64.shl local.set $end" line
-    "    local.get $ptr local.get $end i64.gt_u" line
-    "    local.get $len local.get $end local.get $ptr i64.sub i64.gt_u i32.or" line
-    "    if i64.const -14 return end" line
-    "    i32.const 0 local.get $ptr i64.store32" line
-    "    i32.const 4 local.get $len i64.store32" line
-    "    local.get $fd i32.wrap_i64 i32.const 0 i32.const 1 i32.const 8 call $fd_write" line
-    "    local.tee $err if i64.const 0 local.get $err i64.extend_i32_u i64.sub return end" line
-    "    i32.const 8 i64.load32_u)" line
-
-    if needs_print ?? ! then return end
+func wasm_print : in
     "  (func $print (param $n i64)" line
     "    (local $p i32) (local $negative i32)" line
     "    i32.const 39 local.tee $p i32.const 10 i32.store8" line
@@ -95,7 +172,27 @@ func wasm_io : in
     "      local.get $p i32.const 1 i32.sub local.tee $p i32.const 45 i32.store8" line
     "    end" line
     "    i64.const 1 local.get $p i64.extend_i32_u" line
-    "    i32.const 40 local.get $p i32.sub i64.extend_i32_u call $write drop)" line
+    "    i32.const 40 local.get $p i32.sub i64.extend_i32_u i32.const 0 call $transfer drop)" line
+end
+
+func wasm_float char : in
+    let op
+    "    call $pop local.set $b call $pop f64.reinterpret_i64 local.get $b f64.reinterpret_i64 " emit
+    if op comparison? then
+        if op '=' = then "f64.eq"
+        elif op OP_NE = then "f64.ne"
+        elif op '<' = then "f64.lt"
+        elif op '>' = then "f64.gt"
+        elif op OP_LE = then "f64.le"
+        else "f64.ge" end emit
+        " i64.extend_i32_u call $push" line
+    else
+        if op '+' = then "f64.add"
+        elif op '-' = then "f64.sub"
+        elif op '*' = then "f64.mul"
+        else "f64.div" end emit
+        " i64.reinterpret_f64 call $push" line
+    end
 end
 
 func wasm_binary ptr@Instruction : in
@@ -139,24 +236,11 @@ func wasm_binary ptr@Instruction : in
     " call $push" line
 end
 
-func wasm_syscall int64 : in
-    let n
-    if n 3 = then
-        "    call $pop local.set $c call $pop local.set $b call $pop local.set $a" line
-        "    call $pop i64.const 1 i64.eq if (result i64)" line
-        "      local.get $a local.get $b local.get $c call $write" line
-        "    else i64.const -38 end call $push" line
-    else
-        while n do
-            "    call $pop drop" line
-            n 1 - let n
-        end
-        "    call $pop drop i64.const -38 call $push" line
-    end
-end
+include "wasm_runtime.sbpl"
 
 func wasm_address : in
-    "call $pop local.tee $a i64.const 4294967295 i64.gt_u if unreachable end" line
+    "call $pop local.tee $a i64.const " WASM_STACK_END " i64.lt_u" indexed
+    "    local.get $a i64.const " WASM_MEMORY_LIMIT " i64.ge_u i32.or if unreachable end" indexed
     "    local.get $a i32.wrap_i64 " emit
 end
 
@@ -167,7 +251,9 @@ func wasm_operation ptr@Instruction : in
     if op PUSH_INT = op PUSH_CHAR = || op PUSH_STRING = || then
         "    i64.const " value " call $push" indexed
     elif op OP_CALL = then "    call $fn_" value "" indexed
-    elif op OP_RETURN = then "    return" line
+    elif op OP_ARGC = then "    global.get $argc call $push" line
+    elif op OP_ARGV = then "    global.get $argv call $push" line
+    elif op OP_ENVP = then "    global.get $envp call $push" line
     elif op PRINT_INT = then "    call $pop call $print" line
     elif op OP_SYSCALL = then value wasm_syscall
     elif op OP_DROP = then "    call $pop drop" line
@@ -182,6 +268,13 @@ func wasm_operation ptr@Instruction : in
         "    call $pop local.set $c call $pop local.set $b call $pop local.set $a" line
         "    local.get $b call $push local.get $c call $push local.get $a call $push" line
     elif op CAST_CHAR = then "    call $pop i64.const 255 i64.and call $push" line
+    elif op CAST_FLOAT = then "    call $pop f64.convert_i64_s i64.reinterpret_f64 call $push" line
+    elif op FLOAT_TO_INT = then
+        ; Match cvttsd2si for NaN and values outside the signed 64-bit range.
+        "    call $pop local.tee $a f64.reinterpret_i64 f64.abs f64.const 0x1p63 f64.lt" line
+        "    if (result i64) local.get $a f64.reinterpret_i64 i64.trunc_f64_s" line
+        "    else i64.const -9223372036854775808 end call $push" line
+    elif op FLOAT_BINARY = then value char wasm_float
     elif op '~' = then "    call $pop i64.const -1 i64.xor call $push" line
     elif op '!' = then "    call $pop i64.eqz i64.extend_i32_u call $push" line
     elif op OP_READ = then
@@ -215,9 +308,17 @@ end
 ; A return can make an else or end unreachable while its Wasm block still needs closing.
 declare wasm_closes int64 LIMIT
 
-func wasm_body int64 int64 ptr@Instruction ptr@Binding : in
-    let i count code bindings
+func wasm_body int64 int64 ptr@Instruction ptr@Binding int64 : in
+    let i count code bindings frame
     "    (local $a i64) (local $b i64) (local $c i64)" line
+    if i 0 = needs_args ?? && then "    call $inputs" line end
+    if frame then
+        "    (local $base i64)" line
+        "    global.get $next local.set $base" line
+        "    i64.const " frame " call $reserve i32.wrap_i64" indexed
+        "    i32.const 0 i32.const " frame " memory.fill" indexed
+    end
+
     while i count < do
         code i + let ins
         ins Instruction.op ?? let op
@@ -231,6 +332,18 @@ func wasm_body int64 int64 ptr@Instruction ptr@Binding : in
 
         elif reachable i + ?? then
             if op OP_FUNC = then functions value + Function.finish ?? let i
+            elif op OP_RETURN = then
+                if frame then "    local.get $base global.set $next" line end
+                "    return" line
+            elif op storage_op? then
+                if op OP_GLOBAL != then
+                    object_offsets i + ?? let offset
+                    if bindings i 1 + + Binding.local ?? then
+                        "    global.get $next i64.const " offset " i64.sub" indexed
+                    else "    i64.const " offset "" indexed end
+                    "    " emit bindings i 1 + "set" wasm_slot "" line
+                end
+                i value + let i
             elif op OP_IF = then bindings value i emit_branch_bindings
             elif op OP_THEN = then
                 "    call $pop i64.const 0 i64.ne if" line
@@ -259,16 +372,11 @@ func wasm_body int64 int64 ptr@Instruction ptr@Binding : in
     "  )" line
 end
 
-func wasm_literal ptr@Instruction int64 : int64 in
-    let ins addr
-    ins intern_literal let first
-    if first ins != then
-        ins Instruction.value first Instruction.value ?? !!
-        addr return
-    end
+func wasm_literal ptr@Instruction : in
+    let ins
+    if ins intern_literal ins != then return end
 
-    ins Instruction.value addr !!
-    "  (data (i32.const " emit addr number ") \"" emit
+    "  (data (i32.const " emit ins Instruction.value ?? number ") \"" emit
     "0123456789abcdef" let hex
     declare escape char 4
     escape '\\' !!
@@ -281,35 +389,45 @@ func wasm_literal ptr@Instruction int64 : int64 in
         j 1 + let j
     end
     "\\00\")" line
-    addr j + 1 +
 end
 
 func generate_wat int64 ptr@Instruction ptr@Binding : in
     let count code bindings
     "(module" line
-    if needs_print ?? wasm_write ?? || then
+    if needs_print ?? wasm_calls 3 + ?? || then
         "  (import \"wasi_snapshot_preview1\" \"fd_write\" (func $fd_write (param i32 i32 i32 i32) (result i32)))" line
     end
+    wasm_runtime_imports
+    if wasm_argc ?? wasm_argv ?? || then "args_sizes_get" wasm_input_import end
+    if wasm_argv ?? then "args_get" wasm_input_import end
+    if wasm_envp ?? then
+        "environ_sizes_get" wasm_input_import
+        "environ_get" wasm_input_import
+    end
 
-    WASM_STACK_END let addr
     0 let i
     while i count < do
         code i + let ins
         if reachable i + ?? 0 != ins Instruction.op ?? PUSH_STRING = && then
-            ins addr wasm_literal let addr
+            ins wasm_literal
         end
         bindings i + let entry
         if i 0 != entry Binding.slot ?? i = && entry Binding.local ?? 0 = && then
-            "  (global $v" i " (mut i64) (i64.const 0))" indexed
+            "  (global $v" emit i number " (mut i64) (i64.const " emit
+            if ins 1 - Instruction.op ?? OP_GLOBAL = then object_offsets i 1 - + ?? else 0 end number
+            "))" line
         end
         i 1 + let i
     end
-    "  (memory (export \"memory\") " addr 65535 + 65536 / ")" indexed
+    "  (memory (export \"memory\") " wasm_data_end ?? 65535 + 65536 / ")" indexed
     wasm_stack
-    if needs_print ?? wasm_write ?? || then wasm_io end
+    if wasm_frames ?? wasm_argv ?? || wasm_envp ?? || wasm_calls 1 + ?? || then wasm_reserve end
+    wasm_runtime
+    if needs_args ?? then wasm_inputs end
+    if needs_print ?? then wasm_print end
 
     "  (func (export \"_start\")" line
-    0 count code bindings wasm_body
+    0 count code bindings 0 wasm_body
 
     1 let index
     while index function_count ?? <= do
@@ -322,7 +440,7 @@ func generate_wat int64 ptr@Instruction ptr@Binding : in
                 "    (local $v" j " i64)" indexed
                 j 1 + let j
             end
-            start fn Function.finish ?? 1 + code bindings wasm_body
+            start fn Function.finish ?? 1 + code bindings frame_sizes index + ?? wasm_body
         end
         index 1 + let index
     end

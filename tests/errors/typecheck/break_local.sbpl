@@ -1,0 +1,19 @@
+func bad ptr@char ptr@char : ptr@char in
+    let p q
+    while 1 do
+        var c char
+        if argc 1 = then
+            c let p
+            break
+        end
+
+        if argc 2 = then
+            0 drop
+        else
+            c let q
+            if argc 3 = then continue end
+        end
+        "ok" let q
+    end
+    p
+end

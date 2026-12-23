@@ -352,12 +352,28 @@ struct Branch in
     outer int64
     then_names int64
     boundary int64
+    first_join int64
 end
 
-define RETURNED -1
+define TERMINATED -1
 define NO_ELSE -2
 
 declare join_indices int64 LIMIT
+var join_count int64
+
+; A jump can share bindings with a path still being lowered. Relink them only at end.
+func pending_binding ptr@Branch ptr@Binding int64 : in
+    let branch bindings index
+    branch Branch.first_join ?? let i
+    while i join_count ?? < do
+        if bindings join_indices i + ?? + Binding.slot ?? bindings index + Binding.slot ?? = then return end
+        i 1 + let i
+    end
+
+    if i LIMIT = then "binding join capacity exceeded" eputs 1 exit end
+    join_indices i + index !!
+    join_count i 1 + !!
+end
 
 func merge_binding ptr@Binding ptr@Binding : in
     let dest other
@@ -365,8 +381,9 @@ func merge_binding ptr@Binding ptr@Binding : in
     dest Binding.origin dup ?? other Binding.origin ?? merge_origin !!
 end
 
-func join_bindings ptr@Binding int64 int64 int64 : int64 in
-    let bindings outer left right
+func join_bindings ptr@Branch ptr@Binding int64 int64 : in
+    let branch bindings left right
+    branch Branch.outer ?? let outer
     next_check ?? NULL != let checking
 
     ; The left path determines visibility. Compare only the last binding of each name.
@@ -388,7 +405,6 @@ func join_bindings ptr@Binding int64 int64 int64 : int64 in
         entry Binding.previous ?? let i
     end
 
-    0 let n
     right let i
     while i outer != do
         bindings i + let entry
@@ -401,24 +417,46 @@ func join_bindings ptr@Binding int64 int64 int64 : int64 in
                 dest entry check_binding
                 dest Binding.origin ?? let original
                 if original entry Binding.origin ?? merge_origin original != then
-                    entry dest merge_binding
-                    join_indices n + i !!
-                    n 1 + let n
+                    branch bindings i pending_binding
                 end
             end
         end
         entry Binding.previous ?? let i
     end
+end
 
-    ; Keep outer bindings unchanged for other paths through the enclosing branch.
-    while n do
-        n 1 - let n
-        join_indices n + ?? let i
-        bindings i + Binding.previous left !!
-        bindings i + Binding.previous_slot bindings left latest_slot !!
-        i let left
+func finish_bindings ptr@Branch ptr@Binding int64 : int64 in
+    let branch bindings head
+    while join_count ?? branch Branch.first_join ?? > do
+        join_count dup ?? 1 - !!
+        join_indices join_count ?? + ?? let i
+        bindings i + let entry
+        bindings head entry Binding.name ?? lookup let previous
+        entry bindings previous + merge_binding
+        entry Binding.previous head !!
+        entry Binding.previous_slot bindings head latest_slot !!
+        i let head
     end
-    left
+    head
+end
+
+func loop_path ptr@Branch ptr@Binding int64 int64 ptr@Instruction char : in
+    let loop bindings head stack ins op
+    ins op stack loop Branch.before ?? record_types
+    loop bindings loop Branch.outer ?? head join_bindings
+    loop Branch.after dup ?? stack join_stack !!
+end
+
+func enclosing_loop ptr@Branch ptr@Branch ptr@Instruction : ptr@Branch in
+    let base branch ins
+    while branch base != do
+        if branch Branch.opening ?? Instruction.op ?? OP_WHILE = then branch return end
+        branch 1 - let branch
+    end
+
+    ins if ins Instruction.op ?? OP_BREAK = then "break outside of loop"
+    else "continue outside of loop" end lowering_error
+    base
 end
 
 func finish_branch ptr@Branch int64 ptr@Binding int64 : int64 int64 in
@@ -426,31 +464,34 @@ func finish_branch ptr@Branch int64 ptr@Binding int64 : int64 int64 in
     branch Branch.after ?? let after
     branch Branch.outer ?? let outer
     branch Branch.opening ?? let opening
+    branch Branch.first_join join_count ?? !!
 
     if opening Instruction.op ?? OP_IF = then
         opening Instruction.value bindings
-        if after RETURNED = then head else branch Branch.then_names ?? end latest_slot !!
+        if after TERMINATED = then head else branch Branch.then_names ?? end latest_slot !!
     end
 
     if after NO_ELSE = then
-        if stack RETURNED != then
+        if stack TERMINATED != then
             opening OP_IF stack branch Branch.before ?? record_types
-            bindings outer outer head join_bindings
+            branch bindings outer head join_bindings
+            branch bindings outer finish_bindings
             branch Branch.before ?? stack join_stack return
         end
 
         outer branch Branch.before ?? return
 
-    elif after RETURNED = then
+    elif after TERMINATED = then
         head stack return
 
-    elif stack RETURNED = then
+    elif stack TERMINATED = then
         branch Branch.then_names ?? after return
     end
 
     opening OP_ELSE stack after record_types
 
-    bindings outer branch Branch.then_names ?? head join_bindings
+    branch bindings branch Branch.then_names ?? head join_bindings
+    branch bindings branch Branch.then_names ?? finish_bindings
     stack after join_stack
 end
 
@@ -495,7 +536,14 @@ func lower_body int64 ptr@Instruction ptr@Branch ptr@Binding int64 : int64 in
             if fn_index 0 = then ins "return outside of function" lowering_error end
 
             ins OP_RETURN stack fn_index record_types
-            RETURNED let stack
+            TERMINATED let stack
+
+        elif op loop_jump? then
+            branches branch ins enclosing_loop let loop
+            loop Branch.boundary ?? let finish
+            ins Instruction.value if op OP_BREAK = then finish else code finish + Instruction.value ?? end !!
+            loop bindings head stack ins op loop_path
+            TERMINATED let stack
 
         elif op starts_condition? then
             branch 1 + let branch
@@ -517,6 +565,7 @@ func lower_body int64 ptr@Instruction ptr@Branch ptr@Binding int64 : int64 in
             branch Branch.boundary ins Instruction.value ?? !!
 
             if op OP_DO = then
+                branch Branch.first_join join_count ?? !!
                 branch Branch.opening ?? OP_DO stack branch Branch.before ?? record_types
                 branch Branch.after stack !!
 
@@ -525,15 +574,11 @@ func lower_body int64 ptr@Instruction ptr@Branch ptr@Binding int64 : int64 in
             end
 
         elif op OP_LOOP = then
-            if stack RETURNED != then
-                branch Branch.opening ?? OP_LOOP stack branch Branch.before ?? record_types
-                branch Branch.outer ?? let outer
-                bindings outer outer head join_bindings let head
-                branch Branch.after ?? stack join_stack let stack
-            else
-                branch Branch.after ?? let stack
-                branch Branch.outer ?? let head
+            if stack TERMINATED != then
+                branch bindings head stack branch Branch.opening ?? OP_LOOP loop_path
             end
+            branch bindings branch Branch.outer ?? finish_bindings let head
+            branch Branch.after ?? let stack
             branch 1 - let branch
 
         elif op OP_END = then
@@ -568,7 +613,7 @@ func lower_body int64 ptr@Instruction ptr@Branch ptr@Binding int64 : int64 in
             ins stack bindings head lower_instruction let stack
         end
 
-        if stack RETURNED = then
+        if stack TERMINATED = then
             if branch branches = then count else branch Branch.boundary ?? end let next
             i 1 + let i
             while i next < do

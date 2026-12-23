@@ -59,6 +59,8 @@ define OP_END 'X'
 define OP_WHILE 'W'
 define OP_DO 'B'
 define OP_LOOP 'J'
+define OP_BREAK '1'
+define OP_CONTINUE '2'
 
 struct Instruction in
     op char
@@ -193,6 +195,8 @@ func parse_word ptr@Token : char in
     if tok "end" word_is? then OP_END return end
     if tok "while" word_is? then OP_WHILE return end
     if tok "do" word_is? then OP_DO return end
+    if tok "break" word_is? then OP_BREAK return end
+    if tok "continue" word_is? then OP_CONTINUE return end
     if tok "print" word_is? then PRINT_INT return end
     if tok "dup" word_is? then OP_DUP return end
     if tok "drop" word_is? then OP_DROP return end
@@ -391,6 +395,10 @@ func starts_condition? char : bool in
     op OP_IF = op OP_ELIF = || op OP_WHILE = ||
 end
 
+func loop_jump? char : bool in
+    dup OP_BREAK = swap OP_CONTINUE = ||
+end
+
 func keyword_token char : string in
     let op
     if op OP_IF = then "TokIf"
@@ -399,6 +407,8 @@ func keyword_token char : string in
     elif op OP_ELSE = then "TokElse"
     elif op OP_WHILE = then "TokWhile"
     elif op OP_DO = then "TokDo"
+    elif op OP_BREAK = then "TokBreak"
+    elif op OP_CONTINUE = then "TokContinue"
     elif op OP_END = then "TokEnd"
     elif op OP_STRUCT = then "TokStruct"
     elif op OP_FUNC = then "TokFunc"
@@ -434,7 +444,7 @@ func link_branch ptr@Instruction int64 int64 bool : int64 in
                 opening "expected then on the same line" parse_error
             end
 
-            if op OP_RETURN = op OP_LET = || op OP_VAR = || op OP_DECLARE = || then
+            if op OP_RETURN = op loop_jump? || op OP_LET = || op OP_VAR = || op OP_DECLARE = || then
                 ins unexpected_keyword
             end
 

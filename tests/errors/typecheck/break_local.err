@@ -1,0 +1,2 @@
+1:1: type error: pointer to local storage escapes function: c
+break_local.sbpl:4:13: note: local storage declared here

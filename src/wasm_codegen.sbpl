@@ -352,10 +352,14 @@ func wasm_body int64 int64 ptr@Instruction ptr@Binding int64 : in
                     code value + Instruction.value ?? let value
                 end
                 wasm_closes value + dup ?? 1 + !!
-            elif op OP_WHILE = then "    block loop" line
+            elif op OP_WHILE = then
+                "    block $break_" i "" indexed
+                "    loop $continue_" i "" indexed
             elif op OP_DO = then
                 "    call $pop i64.eqz br_if 1" line
                 wasm_closes value + 1 !!
+            elif op OP_BREAK = then "    br $break_" code value + Instruction.value ?? "" indexed
+            elif op OP_CONTINUE = then "    br $continue_" value "" indexed
             elif op OP_LET = then
                 value let n
                 while n do

@@ -14,6 +14,11 @@ func storage_op? char : bool in
     op OP_VAR = op OP_DECLARE = || op OP_GLOBAL = ||
 end
 
+func unconditional_jump? char : bool in
+    let op
+    op OP_ELIF = op OP_ELSE = || op OP_LOOP = || op loop_jump? ||
+end
+
 func visit_instruction int64 : in
     let i
     if reachable i + ?? then return end
@@ -41,7 +46,7 @@ func mark_reachable int64 ptr@Instruction : in
             elif op OP_LET = op storage_op? || then
                 i value + 1 + visit_instruction
 
-            elif op OP_THEN = op OP_DO = || op OP_ELIF = || op OP_ELSE = || op OP_LOOP = || then
+            elif op OP_THEN = op OP_DO = || op unconditional_jump? || then
                 value 1 + let target
                 target visit_instruction
                 reachable target + JUMP_TARGET !!

@@ -21,3 +21,40 @@ if 1 then
 end
 
 0 while dup 100000 < do 1 + end print
+
+func search int64 : int64 in
+    while dup do
+        1 -
+        if dup 3 = then
+            continue
+        elif dup 2 = then
+            break
+        else
+            drop 10 return
+        end
+        unreachable
+    end
+end
+
+4 search print
+1 search print
+
+2 let n
+while n do
+    3 let k
+    while k do
+        k 1 - let k
+        if k 2 = then continue end
+        if k 1 = then break end
+        99 print
+    end
+    n k + print
+    n 1 - let n
+    continue
+    unreachable
+end
+
+while 1 do
+    break
+    unreachable
+end

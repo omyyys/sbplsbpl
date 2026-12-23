@@ -1,0 +1,3 @@
+2:7: type error: break must preserve the loop stack
+  before: []
+  after:  [int64]

@@ -7,6 +7,7 @@ ERRORS = Path(__file__).parent / "errors"
 BINDING_CASES = [
     "binding_branch", "binding_loop", "binding_fallback", "let_unbound",
     "local_alias", "local_return", "local_store", "local_loop",
+    "continue_binding", "break_local",
 ]
 
 
@@ -51,6 +52,7 @@ def test_missing_input(compiler, tmp_path):
 @pytest.mark.parametrize("name", [
     "float_arithmetic", "function_arguments", "return_types", "let_underflow",
     "struct_owner", "bad_branch", "bad_loop", "syscall_number",
+    "break_stack", "continue_stack",
     *BINDING_CASES,
 ])
 def test_unsafe_skips_validation(name, compiler, tmp_path):
@@ -60,7 +62,9 @@ def test_unsafe_skips_validation(name, compiler, tmp_path):
 
 
 @pytest.mark.native
-@pytest.mark.parametrize("name", ["undefined", "opaque_read", "struct_unknown_field", "zero_size"])
+@pytest.mark.parametrize("name", [
+    "undefined", "opaque_read", "struct_unknown_field", "zero_size", "break_outside", "continue_outside",
+])
 def test_unsafe_requires_lowering(name, compiler, tmp_path):
     source = ERRORS / "typecheck" / f"{name}.sbpl"
     result = subprocess.run([compiler, "-s", "--unsafe", "-o", "program", source],

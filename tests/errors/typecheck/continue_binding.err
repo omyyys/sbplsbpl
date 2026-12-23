@@ -1,0 +1,2 @@
+3:13: type error: conflicting types for binding x: float64
+continue_binding.sbpl:1:7: note: other binding has type int64

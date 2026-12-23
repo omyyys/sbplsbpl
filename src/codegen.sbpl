@@ -209,7 +209,7 @@ func emit_operation ptr@Instruction : in
         "    test rax, rax" line
         "    jz L" value 1 + "" indexed
 
-    elif op OP_ELIF = op OP_ELSE = || op OP_LOOP = || then
+    elif op unconditional_jump? then
         "    jmp L" value 1 + "" indexed
 
     elif op OP_DUP = then "    mov rax, [r12-8]" line push_rax

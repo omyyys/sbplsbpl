@@ -298,6 +298,8 @@ func check_join ptr@Instruction char int64 int64 : in
     else
         if op OP_IF = then "if without else must not change stack"
         elif op OP_DO = then "while condition changes stack after consuming flag"
+        elif op OP_BREAK = then "break must preserve the loop stack"
+        elif op OP_CONTINUE = then "continue must preserve the loop stack"
         else "while loop body changes stack" end eputs
         "  before: " eprints before print_types
         "  after:  " eprints stack print_types
@@ -314,7 +316,7 @@ func validate_instruction ptr@TypeCheck : in
 
     if op OP_CALL = then functions detail + ins stack check_call
     elif op OP_RETURN = then functions detail + ins stack check_output
-    elif op OP_IF = op OP_ELSE = || op OP_DO = || op OP_LOOP = || then
+    elif op OP_IF = op OP_ELSE = || op OP_DO = || op OP_LOOP = || op loop_jump? || then
         ins op stack detail check_join
 
     elif op OP_FIELD = then

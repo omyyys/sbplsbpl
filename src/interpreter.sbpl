@@ -216,10 +216,10 @@ func interpret int64 ptr@Instruction ptr@int64 ptr@Binding : in
                 bindings head + Binding.previous_slot ?? let head
             end
 
-        elif op OP_LOOP = then
+        elif op OP_LOOP = op OP_CONTINUE = || then
             ins Instruction.value ?? 1 - let i
 
-        elif op OP_ELIF = op OP_ELSE = || then
+        elif op OP_ELIF = op OP_ELSE = || op OP_BREAK = || then
             ins Instruction.value ?? let i
 
         elif op PUSH_INT = op PUSH_CHAR = || then

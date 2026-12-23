@@ -8,8 +8,8 @@ ifeq ($(wildcard sbpl),)
 sbpl: bootstrap
 endif
 
-bootstrap: build/hssbpl build/stage1.sbpl
-	build/hssbpl --no-asm build/stage1.sbpl
+bootstrap: build/hssbpl
+	build/hssbpl --no-asm -o build/stage1 src/main.sbpl
 	$(call promote,build/stage1)
 
 build/stage2 build/stage2.asm &: sbpl $(SOURCES) | build/std
@@ -33,9 +33,6 @@ install: verify
 rollback:
 	mv build/previous sbpl
 	touch sbpl
-
-build/stage1.sbpl: Makefile | build/std
-	printf '%s\n' 'include "../src/main.sbpl"' > $@
 
 build/std:
 	mkdir -p build

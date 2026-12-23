@@ -435,9 +435,23 @@ func suffix_path string string : string in
     result
 end
 
+func check_output_path string : in
+    let path
+    AT_FDCWD path O_PATH 0 sys_openat let fd
+    if fd 0 < then return end
+    if fd directory? then fd sys_close drop path "output is a directory" file_error end
+
+    declare resolved char PATH_LIMIT
+    fd resolved fd_path
+    fd sys_close drop
+    if resolved included? then path "output would overwrite an input file" file_error end
+end
+
 func output_path string : string in
     let file
+    if output_file ?? NULL != then output_file ?? let file end
     if file ?? '/' != then "./" file suffix_path let file end
+    if output_file ?? NULL != then file return end
 
     file '/' strrchr 1 + let base
     base '.' strrchr let dot
@@ -487,6 +501,9 @@ func compile_program string int64 ptr@Instruction ptr@Binding : in
     count code bindings layout_frames
     file output_path let exe
     exe ".asm" suffix_path let asm
+    exe check_output_path
+    if keep_asm ?? then asm check_output_path end
+
     declare pid char 24
     sys_getpid pid itos10
     exe ".tmp." suffix_path pid suffix_path let dir

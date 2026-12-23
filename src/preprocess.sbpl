@@ -47,21 +47,32 @@ func read_link string string : in
     buf n + '\0' !!
 end
 
-func remember_file int64 : string in
-    let fd
+func fd_path int64 string : in
+    let fd path
     declare link char 40
-    declare path char PATH_LIMIT
 
     link "/proc/self/fd/" strcpy
     fd link link strlen + itos10
     link path read_link
+end
 
+func included? string : bool in
+    let path
     0 let i
     while i file_count ?? < do
-        if included i + ?? path streq? then NULL ptr@char return end
+        if included i + ?? path streq? then true return end
         i 1 + let i
     end
 
+    false
+end
+
+func remember_file int64 : string in
+    declare path char PATH_LIMIT
+    path fd_path
+    if path included? then NULL ptr@char return end
+
+    file_count ?? let i
     if i LIMIT = then path "too many included files" file_error end
     path path strlen copy_text let name
     included i + name !!
@@ -81,14 +92,18 @@ func open_source ptr@Lexer string : in
     lexer file start size init_lexer
 end
 
+func directory? int64 : bool in
+    let fd
+    ; Linux x86-64 struct stat has st_mode at byte 24.
+    declare info int64 18
+    if fd info sys_fstat 0 < then true return end
+    info 3 + ?? S_IFMT & S_IFDIR =
+end
+
 func open_candidate string : int64 in
     fopenr let fd
     if fd 0 < then fd return end
-
-    ; Linux x86-64 struct stat has st_mode at byte 24.
-    declare info int64 18
-    if fd info sys_fstat 0 < then fd sys_close drop -1 return end
-    if info 3 + ?? S_IFMT & S_IFDIR = then fd sys_close drop -1 return end
+    if fd directory? then fd sys_close drop -1 return end
     fd
 end
 

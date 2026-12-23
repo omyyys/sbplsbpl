@@ -14,6 +14,7 @@ declare stack int64 STEP_LIMIT
 var silent bool
 var run_after bool
 var keep_asm bool
+var output_file string
 var interpret_mode bool
 
 func log_msg string string : in
@@ -46,6 +47,14 @@ func parse_options : int64 string in
         elif arg "--run" streq? arg "-r" streq? || then
             true let run
 
+        elif arg "-o" streq? arg "--output" streq? || then
+            if output_file ?? NULL != then "sbpl: output specified more than once" eputs 1 exit end
+            i 1 + let i
+            if i argc >= then "sbpl: --output requires a filename" eputs 1 exit end
+            argv i + ?? let path
+            if path ?? 0 = path ?? '-' = || then "sbpl: --output requires a filename" eputs 1 exit end
+            output_file path !!
+
         elif arg "--unsafe" streq? then
             unsafe_mode true !!
 
@@ -68,6 +77,10 @@ func parse_options : int64 string in
 
     if interpreting run unsafe_mode ?? || && then
         "sbpl: --interpret cannot be combined with --run (-r) or --unsafe" eputs 1 exit
+    end
+
+    if interpreting output_file ?? NULL != && then
+        "sbpl: --interpret cannot be combined with --output (-o)" eputs 1 exit
     end
 
     if files 1 != then "sbpl: expected exactly one input file" eputs 1 exit end

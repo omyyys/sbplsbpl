@@ -11,7 +11,7 @@ SHARED = ROOT / "tests" / "shared"
 
 @pytest.fixture(params=[
     pytest.param(["--interpret"], marks=pytest.mark.interpreter, id="interpreter"),
-    pytest.param(["--run", "--no-asm"], marks=pytest.mark.native, id="native"),
+    pytest.param(["--run", "--no-asm", "-o", "program"], marks=pytest.mark.native, id="native"),
 ])
 def backend(request):
     return request.param
@@ -19,17 +19,14 @@ def backend(request):
 
 @pytest.mark.parametrize("source", sorted(SHARED.glob("*.sbpl")), ids=lambda p: p.stem)
 def test_execution(source, compiler, tmp_path, pytestconfig, backend):
-    local = tmp_path / source.name
-    shutil.copy(source, local)
-    shutil.copytree(SHARED / "includes", tmp_path / "includes")
-    result = subprocess.run([compiler, "--silent", *backend, local], cwd=tmp_path,
+    result = subprocess.run([compiler, "--silent", *backend, source], cwd=tmp_path,
                             capture_output=True, timeout=10)
     assert result.returncode == 0, result.stderr.decode(errors="replace")
     assert result.stderr == b""
 
     if "--run" in backend:
-        assert local.with_suffix("").is_file()
-        assert not local.with_suffix(".asm").exists()
+        assert (tmp_path / "program").is_file()
+        assert not (tmp_path / "program.asm").exists()
 
     golden = source.with_suffix(".txt")
     if pytestconfig.getoption("--update-golden") and "--interpret" in backend:
@@ -66,9 +63,8 @@ def test_rule110(compiler, tmp_path, backend):
     args = ["--silent", "--interpret", source]
     expected = subprocess.run([reference, *args], cwd=tmp_path, capture_output=True,
                               timeout=10, check=True)
-    local = shutil.copy(source, tmp_path)
-    actual = subprocess.run([compiler, "--silent", *backend, local], cwd=tmp_path, capture_output=True,
-                            timeout=10, check=True)
+    actual = subprocess.run([compiler, "--silent", *backend, source], cwd=tmp_path,
+                            capture_output=True, timeout=10, check=True)
     assert actual.stdout == expected.stdout
     assert actual.stderr == expected.stderr == b""
 
@@ -120,17 +116,62 @@ def test_native_driver(compiler, tmp_path):
 
 
 @pytest.mark.native
+def test_output_path(compiler, tmp_path):
+    source = tmp_path / "demo.sbpl"
+    source.write_text("42 print\n")
+    dest = tmp_path / "bin"
+    dest.mkdir()
+
+    def run(*args):
+        return subprocess.run([compiler, "-s", *args], cwd=tmp_path, capture_output=True,
+                              timeout=10, check=True)
+
+    binary = dest / "my program.v1"
+    run("-o", binary.relative_to(tmp_path), source.name)
+    assert (dest / "my program.v1.asm").is_file()
+    assert subprocess.check_output([binary], timeout=10) == b"42\n"
+
+    other = dest / "second"
+    assert run(source.name, "--output", other, "--run", "--no-asm").stdout == b"42\n"
+    assert other.is_file()
+    assert not other.with_suffix(".asm").exists()
+    assert set(tmp_path.iterdir()) == {source, dest}
+
+
+@pytest.mark.native
+def test_invalid_output(compiler, tmp_path):
+    source = tmp_path / "demo.sbpl"
+    source.write_text('include "data.asm"\n')
+    included = tmp_path / "data.asm"
+    included.write_text("42 print\n")
+
+    for args, message in [
+        (["-o"], b"requires a filename"),
+        (["--output", ""], b"requires a filename"),
+        (["-o", "a", "--output", "b"], b"more than once"),
+        (["--interpret", "-o", "a"], b"cannot be combined"),
+        (["-o", "./"], b"output is a directory"),
+        (["-o", source], b"overwrite an input"),
+        (["--output", "data"], b"overwrite an input"),
+    ]:
+        result = subprocess.run([compiler, "-s", source.name, *args], cwd=tmp_path,
+                                capture_output=True, timeout=10)
+        assert result.returncode == 1
+        assert message in result.stderr
+    assert source.read_text() == 'include "data.asm"\n'
+    assert included.read_text() == "42 print\n"
+    assert set(tmp_path.iterdir()) == {source, included}
+
+
+@pytest.mark.native
 def test_bootstrap(compiler, tmp_path):
-    shutil.copytree(ROOT / "src", tmp_path / "src")
     (tmp_path / "std").symlink_to(ROOT / "std", target_is_directory=True)
-    args = ["-s", "src/main.sbpl"]
-    subprocess.run([compiler, *args], cwd=tmp_path, timeout=30, check=True)
-    assembly = tmp_path / "src/main.asm"
-    expected = assembly.read_bytes()
-    stage2 = (tmp_path / "src/main").rename(tmp_path / "stage2")
-    assembly.unlink()
-    subprocess.run([stage2, *args], cwd=tmp_path, timeout=30, check=True)
-    assert assembly.read_bytes() == expected
+    source = ROOT / "src" / "main.sbpl"
+    stage2 = tmp_path / "stage2"
+    stage3 = tmp_path / "stage3"
+    for driver, output in [(compiler, stage2), (stage2, stage3)]:
+        subprocess.run([driver, "-s", "-o", output, source], cwd=tmp_path, timeout=30, check=True)
+    assert stage2.with_suffix(".asm").read_bytes() == stage3.with_suffix(".asm").read_bytes()
 
 
 @pytest.mark.interpreter

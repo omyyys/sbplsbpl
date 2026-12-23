@@ -12,11 +12,11 @@ bootstrap: build/hssbpl build/stage1.sbpl
 	build/hssbpl --no-asm build/stage1.sbpl
 	$(call promote,build/stage1)
 
-build/stage2 build/stage2.asm &: sbpl build/stage2.sbpl $(SOURCES)
-	./sbpl build/stage2.sbpl
+build/stage2 build/stage2.asm &: sbpl $(SOURCES) | build/std
+	./sbpl -o build/stage2 src/main.sbpl
 
-verify: all build/stage3.sbpl
-	build/stage2 build/stage3.sbpl
+verify: all
+	build/stage2 -o build/stage3 src/main.sbpl
 	cmp build/stage2.asm build/stage3.asm
 
 test: all build/hssbpl
@@ -34,7 +34,7 @@ rollback:
 	mv build/previous sbpl
 	touch sbpl
 
-build/stage%.sbpl: Makefile | build/std
+build/stage1.sbpl: Makefile | build/std
 	printf '%s\n' 'include "../src/main.sbpl"' > $@
 
 build/std:

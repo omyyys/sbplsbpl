@@ -1,0 +1,330 @@
+func wat_path string : string in
+    let binary
+    binary '.' strrchr let dot
+    if dot NULL != then
+        if dot ".wasm" streq? then binary dot binary - copy_text let binary end
+    end
+    binary ".wat" suffix_path
+end
+
+func assemble_wasm string string : bool in
+    let source binary
+    declare args string 6
+    args "env" !!
+    args 1 + "wat2wasm" !!
+    args 2 + source !!
+    args 3 + "-o" !!
+    args 4 + binary !!
+    args 5 + NULL ptr@char !!
+    args run_tool
+end
+
+func run_wasm string : in
+    let binary
+    declare args string 5
+    args "env" !!
+    args 1 + "wasmtime" !!
+    args 2 + "run" !!
+    args 3 + binary !!
+    args 4 + NULL ptr@char !!
+    "/usr/bin/env" args envp sys_execve drop
+    binary "cannot run WebAssembly module" file_error
+end
+
+var wasm_write bool
+
+func check_wasm int64 ptr@Instruction : in
+    let count code
+    0 let i
+    while i count < do
+        if reachable i + ?? then
+            code i + let ins
+            ins Instruction.op ?? let op
+            op FLOAT_BINARY = op FLOAT_TO_INT = || op CAST_FLOAT = || let float_op
+            if op storage_op? op OP_ARGC = || op OP_ARGV = || op OP_ENVP = || float_op || then
+                ins "codegen error" "unsupported WebAssembly operation: " identifier_error
+            end
+            if op OP_SYSCALL = ins Instruction.value ?? 3 = && then wasm_write true !! end
+        end
+        i 1 + let i
+    end
+end
+
+; Bytes 0..11 hold the WASI iovec and byte count, 16..39 hold decimal output.
+define WASM_STACK_END LIMIT 8 * 64 +
+
+func wasm_stack : in
+    "  (global $sp (mut i32) (i32.const 64))" line
+    "  (func $push (param $v i64)" line
+    "    global.get $sp i32.const " WASM_STACK_END " i32.ge_u if unreachable end" indexed
+    "    global.get $sp local.get $v i64.store" line
+    "    global.get $sp i32.const 8 i32.add global.set $sp)" line
+    "  (func $pop (result i64)" line
+    "    global.get $sp i32.const 64 i32.le_u if unreachable end" line
+    "    global.get $sp i32.const 8 i32.sub global.set $sp" line
+    "    global.get $sp i64.load)" line
+end
+
+func wasm_io : in
+    "  (func $write (param $fd i64) (param $ptr i64) (param $len i64) (result i64)" line
+    "    (local $end i64) (local $err i32)" line
+    "    local.get $fd i64.const 1 i64.sub i64.const 1 i64.gt_u if i64.const -9 return end" line
+    "    memory.size i64.extend_i32_u i64.const 16 i64.shl local.set $end" line
+    "    local.get $ptr local.get $end i64.gt_u" line
+    "    local.get $len local.get $end local.get $ptr i64.sub i64.gt_u i32.or" line
+    "    if i64.const -14 return end" line
+    "    i32.const 0 local.get $ptr i64.store32" line
+    "    i32.const 4 local.get $len i64.store32" line
+    "    local.get $fd i32.wrap_i64 i32.const 0 i32.const 1 i32.const 8 call $fd_write" line
+    "    local.tee $err if i64.const 0 local.get $err i64.extend_i32_u i64.sub return end" line
+    "    i32.const 8 i64.load32_u)" line
+
+    if needs_print ?? ! then return end
+    "  (func $print (param $n i64)" line
+    "    (local $p i32) (local $negative i32)" line
+    "    i32.const 39 local.tee $p i32.const 10 i32.store8" line
+    "    local.get $n i64.const 0 i64.lt_s local.tee $negative if" line
+    "      i64.const 0 local.get $n i64.sub local.set $n" line
+    "    end" line
+    "    loop" line
+    "      local.get $p i32.const 1 i32.sub local.tee $p" line
+    "      local.get $n i64.const 10 i64.rem_u i64.const 48 i64.add i64.store8" line
+    "      local.get $n i64.const 10 i64.div_u local.tee $n i64.const 0 i64.ne br_if 0" line
+    "    end" line
+    "    local.get $negative if" line
+    "      local.get $p i32.const 1 i32.sub local.tee $p i32.const 45 i32.store8" line
+    "    end" line
+    "    i64.const 1 local.get $p i64.extend_i32_u" line
+    "    i32.const 40 local.get $p i32.sub i64.extend_i32_u call $write drop)" line
+end
+
+func wasm_binary ptr@Instruction : in
+    let ins
+    ins Instruction.op ?? let op
+    "    call $pop local.set $b call $pop " emit
+    if op OP_AND = op OP_OR = || then
+        "i64.const 0 i64.ne local.get $b i64.const 0 i64.ne " emit
+        if op OP_AND = then "i32.and" else "i32.or" end emit
+        " i64.extend_i32_u" emit
+    elif op '%' = then
+        ; rem_s alone returns zero on signed division overflow.
+        "local.tee $a i64.const -9223372036854775808 i64.eq" line
+        "    local.get $b i64.const -1 i64.eq i32.and if unreachable end" line
+        "    local.get $a local.get $b i64.rem_s" emit
+    else
+        if op REVERSE_OFFSET_PTR = then
+            "i64.const " emit ins Instruction.value ?? number " i64.mul " emit
+        end
+        "local.get $b " emit
+        if op comparison? then
+            if op '=' = then "i64.eq"
+            elif op OP_NE = then "i64.ne"
+            elif op '<' = then "i64.lt_s"
+            elif op '>' = then "i64.gt_s"
+            elif op OP_LE = then "i64.le_s"
+            else "i64.ge_s" end emit
+            " i64.extend_i32_u" emit
+        elif op OFFSET_PTR = then
+            "i64.const " emit ins Instruction.value ?? number " i64.mul i64.add" emit
+        elif op '+' = op REVERSE_OFFSET_PTR = || then "i64.add" emit
+        elif op '-' = then "i64.sub" emit
+        elif op '*' = then "i64.mul" emit
+        elif op '/' = then "i64.div_s" emit
+        elif op '&' = then "i64.and" emit
+        elif op '|' = then "i64.or" emit
+        elif op OP_SHL = then "i64.shl" emit
+        elif op OP_SHR = then "i64.shr_u" emit
+        else ins "codegen error" "unsupported WebAssembly operation: " identifier_error end
+    end
+    " call $push" line
+end
+
+func wasm_syscall int64 : in
+    let n
+    if n 3 = then
+        "    call $pop local.set $c call $pop local.set $b call $pop local.set $a" line
+        "    call $pop i64.const 1 i64.eq if (result i64)" line
+        "      local.get $a local.get $b local.get $c call $write" line
+        "    else i64.const -38 end call $push" line
+    else
+        while n do
+            "    call $pop drop" line
+            n 1 - let n
+        end
+        "    call $pop drop i64.const -38 call $push" line
+    end
+end
+
+func wasm_address : in
+    "call $pop local.tee $a i64.const 4294967295 i64.gt_u if unreachable end" line
+    "    local.get $a i32.wrap_i64 " emit
+end
+
+func wasm_operation ptr@Instruction : in
+    let ins
+    ins Instruction.op ?? let op
+    ins Instruction.value ?? let value
+    if op PUSH_INT = op PUSH_CHAR = || op PUSH_STRING = || then
+        "    i64.const " value " call $push" indexed
+    elif op OP_CALL = then "    call $fn_" value "" indexed
+    elif op OP_RETURN = then "    return" line
+    elif op PRINT_INT = then "    call $pop call $print" line
+    elif op OP_SYSCALL = then value wasm_syscall
+    elif op OP_DROP = then "    call $pop drop" line
+    elif op OP_DUP = then "    call $pop local.tee $a call $push local.get $a call $push" line
+    elif op OP_OVER = then
+        "    call $pop local.set $b call $pop local.tee $a call $push" line
+        "    local.get $b call $push local.get $a call $push" line
+    elif op OP_SWAP = then
+        "    call $pop local.set $b call $pop local.set $a" line
+        "    local.get $b call $push local.get $a call $push" line
+    elif op OP_REACH = then
+        "    call $pop local.set $c call $pop local.set $b call $pop local.set $a" line
+        "    local.get $b call $push local.get $c call $push local.get $a call $push" line
+    elif op CAST_CHAR = then "    call $pop i64.const 255 i64.and call $push" line
+    elif op '~' = then "    call $pop i64.const -1 i64.xor call $push" line
+    elif op '!' = then "    call $pop i64.eqz i64.extend_i32_u call $push" line
+    elif op OP_READ = then
+        "    " emit wasm_address
+        if value 1 = then "i64.load8_u" else "i64.load" end emit
+        " call $push" line
+    elif op OP_WRITE = then
+        "    call $pop local.set $b " emit wasm_address "local.get $b " emit
+        if value 1 = then "i64.store8" else "i64.store" end line
+    elif op OP_FIELD = then "    call $pop i64.const " value " i64.add call $push" indexed
+    elif op OP_NOP != then ins wasm_binary end
+end
+
+func wasm_slot ptr@Binding int64 string : in
+    let bindings slot action
+    bindings slot resolve_slot let slot
+    bindings slot + Binding.local ?? let local
+    if local then "local." else "global." end emit
+    action emit " $v" emit
+    if local then local else slot end number
+end
+
+func wasm_init_slot ptr@Binding int64 int64 : in
+    let bindings head fallback
+    "    " emit
+    if fallback then bindings fallback "get" wasm_slot
+    else "i64.const 0" emit end
+    " " emit bindings head "set" wasm_slot "" line
+end
+
+; A return can make an else or end unreachable while its Wasm block still needs closing.
+declare wasm_closes int64 LIMIT
+
+func wasm_body int64 int64 ptr@Instruction ptr@Binding : in
+    let i count code bindings
+    "    (local $a i64) (local $b i64) (local $c i64)" line
+    while i count < do
+        code i + let ins
+        ins Instruction.op ?? let op
+        ins Instruction.value ?? let value
+        wasm_closes i + ?? let closes
+        if closes then
+            if op OP_LOOP = then "    br 0 end end" line
+            elif op OP_END = then
+                while closes do "    end" line closes 1 - let closes end
+            else "    else" line end
+
+        elif reachable i + ?? then
+            if op OP_FUNC = then functions value + Function.finish ?? let i
+            elif op OP_IF = then bindings value i emit_branch_bindings
+            elif op OP_THEN = then
+                "    call $pop i64.const 0 i64.ne if" line
+                if code value + Instruction.op ?? OP_END != then
+                    wasm_closes value + 1 !!
+                    code value + Instruction.value ?? let value
+                end
+                wasm_closes value + dup ?? 1 + !!
+            elif op OP_WHILE = then "    block loop" line
+            elif op OP_DO = then
+                "    call $pop i64.eqz br_if 1" line
+                wasm_closes value + 1 !!
+            elif op OP_LET = then
+                value let n
+                while n do
+                    "    call $pop " emit bindings i n + "set" wasm_slot "" line
+                    n 1 - let n
+                end
+                i value + let i
+            elif op IDENT = then
+                "    " emit bindings value "get" wasm_slot " call $push" line
+            else ins wasm_operation end
+        end
+        i 1 + let i
+    end
+    "  )" line
+end
+
+func wasm_literal ptr@Instruction int64 : int64 in
+    let ins addr
+    ins intern_literal let first
+    if first ins != then
+        ins Instruction.value first Instruction.value ?? !!
+        addr return
+    end
+
+    ins Instruction.value addr !!
+    "  (data (i32.const " emit addr number ") \"" emit
+    "0123456789abcdef" let hex
+    declare escape char 4
+    escape '\\' !!
+    0 let j
+    while j ins Instruction.length ?? < do
+        ins Instruction.word ?? j + ?? int64 let byte
+        escape 1 + hex byte 4 >> + ?? !!
+        escape 2 + hex byte 15 & + ?? !!
+        escape emit
+        j 1 + let j
+    end
+    "\\00\")" line
+    addr j + 1 +
+end
+
+func generate_wat int64 ptr@Instruction ptr@Binding : in
+    let count code bindings
+    "(module" line
+    if needs_print ?? wasm_write ?? || then
+        "  (import \"wasi_snapshot_preview1\" \"fd_write\" (func $fd_write (param i32 i32 i32 i32) (result i32)))" line
+    end
+
+    WASM_STACK_END let addr
+    0 let i
+    while i count < do
+        code i + let ins
+        if reachable i + ?? 0 != ins Instruction.op ?? PUSH_STRING = && then
+            ins addr wasm_literal let addr
+        end
+        bindings i + let entry
+        if i 0 != entry Binding.slot ?? i = && entry Binding.local ?? 0 = && then
+            "  (global $v" i " (mut i64) (i64.const 0))" indexed
+        end
+        i 1 + let i
+    end
+    "  (memory (export \"memory\") " addr 65535 + 65536 / ")" indexed
+    wasm_stack
+    if needs_print ?? wasm_write ?? || then wasm_io end
+
+    "  (func (export \"_start\")" line
+    0 count code bindings wasm_body
+
+    1 let index
+    while index function_count ?? <= do
+        functions index + let fn
+        fn Function.start ?? 1 + let start
+        if reachable start + ?? then
+            "  (func $fn_" index "" indexed
+            1 let j
+            while j fn Function.locals ?? <= do
+                "    (local $v" j " i64)" indexed
+                j 1 + let j
+            end
+            start fn Function.finish ?? 1 + code bindings wasm_body
+        end
+        index 1 + let index
+    end
+    ")" line
+end

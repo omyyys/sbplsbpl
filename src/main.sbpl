@@ -18,6 +18,7 @@ var run_after bool
 var keep_asm bool
 var output_file string
 var interpret_mode bool
+var wasm_target bool
 
 func log_msg string string : in
     let file message
@@ -30,6 +31,7 @@ end
 func parse_options : int64 string in
     false let interpreting
     false let run
+    false let target_set
     keep_asm true !!
     0 let files
     NULL ptr@char let file
@@ -48,6 +50,17 @@ func parse_options : int64 string in
 
         elif arg "--run" streq? arg "-r" streq? || then
             true let run
+
+        elif arg "--target" streq? then
+            if target_set then "sbpl: target specified more than once" eputs 1 exit end
+            true let target_set
+            i 1 + let i
+            if i first_guest >= then "sbpl: --target requires a target" eputs 1 exit end
+            argv i + ?? let target
+            if target "wasm" streq? then wasm_target true !!
+            elif target "x86_64" streq? ! then
+                "sbpl: unknown target: " eprints target eputs 1 exit
+            end
 
         elif arg "-o" streq? arg "--output" streq? || then
             if output_file ?? NULL != then "sbpl: output filename specified more than once" eputs 1 exit end
@@ -86,6 +99,10 @@ func parse_options : int64 string in
 
     if interpreting output_file ?? NULL != && then
         "sbpl: --interpret cannot be combined with --output (-o)" eputs 1 exit
+    end
+
+    if interpreting target_set && then
+        "sbpl: --interpret cannot be combined with --target" eputs 1 exit
     end
 
     if files 1 != then "sbpl: expected exactly one input file" eputs 1 exit end

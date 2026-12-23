@@ -246,12 +246,17 @@ func emit_operation ptr@Instruction : in
     end
 end
 
-func emit_slot ptr@Binding int64 : in
+func resolve_slot ptr@Binding int64 : int64 in
     let bindings slot
     while bindings slot + Binding.slot ?? slot != do
         bindings slot + Binding.slot ?? let slot
     end
+    slot
+end
 
+func emit_slot ptr@Binding int64 : in
+    let bindings slot
+    bindings slot resolve_slot let slot
     bindings slot + Binding.local ?? let local
     if local then "[rbp-" emit local 8 * number
     else "[r13+" emit slot 8 * number end
@@ -380,12 +385,14 @@ func emit_branch_bindings ptr@Binding int64 int64 : in
         bindings head + let entry
         if entry Binding.slot ?? i > then
             bindings global_names ?? entry Binding.name ?? lookup let fallback
-            if entry Binding.local ?? fallback 0 != && then
-                "    mov rax, " emit bindings fallback emit_slot "" line
+            if entry Binding.local ?? 0 = then 0 let fallback end
+            if wasm_target ?? then
+                bindings head fallback wasm_init_slot
             else
-                "    xor eax, eax" line
+                if fallback then "    mov rax, " emit bindings fallback emit_slot "" line
+                else "    xor eax, eax" line end
+                bindings head store_slot
             end
-            bindings head store_slot
         end
         entry Binding.previous ?? let head
     end
@@ -527,12 +534,20 @@ func assemble string string string : bool in
     args run_tool
 end
 
+include "wasm_codegen.sbpl"
+
 func compile_program string int64 ptr@Instruction ptr@Binding : in
     let file count code bindings
     count code mark_reachable
-    count code bindings layout_frames
     file output_path let exe
-    exe ".asm" suffix_path let asm
+    if wasm_target ?? then
+        count code check_wasm
+        if output_file ?? NULL = then exe ".wasm" suffix_path let exe end
+    else
+        count code bindings layout_frames
+    end
+
+    if wasm_target ?? then exe wat_path else exe ".asm" suffix_path end let asm
     exe check_output_path
     if keep_asm ?? then asm check_output_path end
 
@@ -540,22 +555,26 @@ func compile_program string int64 ptr@Instruction ptr@Binding : in
     sys_getpid pid itos10
     exe ".tmp." suffix_path pid suffix_path let dir
 
-    dir "/program.asm" suffix_path let source
+    dir if wasm_target ?? then "/program.wat" else "/program.asm" end suffix_path let source
     dir "/program.o" suffix_path let obj
     dir "/program" suffix_path let binary
-    file "generating NASM" log_msg
+    file if wasm_target ?? then "generating WebAssembly" else "generating NASM" end log_msg
 
     if dir 448 sys_mkdir 0 < then dir "cannot create build directory" file_error end
     asm_fd source fopenw !!
     asm_fd ?? 0 >= let ok
 
     if ok then
-        count code bindings generate_nasm
+        count code bindings
+        if wasm_target ?? then generate_wat else generate_nasm end
         if asm_failed ?? ! then flush_asm end
         asm_fd ?? sys_close 0 = asm_failed ?? ! && let ok
     end
 
-    if ok then source obj binary assemble let ok end
+    if ok then
+        if wasm_target ?? then source binary assemble_wasm
+        else source obj binary assemble end let ok
+    end
     if ok keep_asm ?? && then source asm sys_rename 0 = let ok end
     if ok then binary exe sys_rename 0 = let ok end
 
@@ -563,10 +582,13 @@ func compile_program string int64 ptr@Instruction ptr@Binding : in
     obj sys_unlink drop
     binary sys_unlink drop
     dir sys_rmdir drop
-    if ok ! then file "native compilation failed" file_error end
+    if ok ! then
+        file if wasm_target ?? then "WebAssembly compilation failed" else "native compilation failed" end file_error
+    end
     file "compilation successful" log_msg
 
     if run_after ?? then
+        if wasm_target ?? then exe run_wasm end
         declare args string 2
         args exe !!
         args 1 + NULL ptr@char !!

@@ -1,2 +1,223 @@
 # sbplsbpl
-SBPL compiler in SBPL
+
+sbplsbpl is a self-hosted compiler and interpreter for SBPL, a small, statically typed, stack-based programming language. Both are written in SBPL. The compiler generates NASM assembly for Linux x86-64 and uses NASM and GNU `ld` to produce a native executable without a C runtime.
+
+SBPL uses postfix notation. Values go onto a data stack, and operators and function calls take their arguments from that stack. The language supports functions with declared stack effects, local and global bindings, typed pointers, arrays, structs, conditionals, loops, and a simple source preprocessor.
+
+## Build the compiler
+
+On Linux x86-64, install GNU Make 4.3 or later, NASM, and GNU binutils (`ld`). The first build also needs GHC with the Haskell `split` package.
+
+Clone [hssbpl](https://github.com/omyyys/hssbpl) and sbplsbpl side by side so the Makefile can find the Haskell compiler in `../hssbpl/`. If you already have that checkout, skip the first command.
+
+```sh
+git clone https://github.com/omyyys/hssbpl.git
+git clone https://github.com/omyyys/sbplsbpl.git
+cd sbplsbpl
+make
+```
+
+On a fresh checkout, `make` builds the Haskell compiler and uses it to compile [src/main.sbpl](src/main.sbpl) into `./sbplsbpl`. This first SBPL compiler then compiles its own source to produce `build/stage2`.
+
+After editing the compiler, use `make` to rebuild `build/stage2` and try your changes there. These targets manage the compiler in the repository root.
+
+| Command | Effect |
+| --- | --- |
+| `make verify` | Use stage 2 to build stage 3 and compare their assembly byte for byte. |
+| `make install` | Run verification, then replace `./sbplsbpl` with stage 2. |
+| `make rollback` | Restore the previous compiler from `build/previous` if available. |
+| `make bootstrap` | Rebuild `./sbplsbpl` with the Haskell compiler. |
+
+## Run a program
+
+[example.sbpl](example.sbpl) prints 25 generations of the Rule 110 cellular automaton. Compile it and run the resulting executable from the repository root.
+
+```sh
+./sbplsbpl example.sbpl
+./example
+```
+
+By default the compiler leaves `example.asm` and `example` beside the source file and removes the temporary object file. To compile and run in one step, use `--run`.
+
+```sh
+./sbplsbpl --run example.sbpl
+```
+
+The interpreter uses the same parser and type checker and runs the program directly without generating any files. It reports runtime errors such as integer division by zero with their source locations.
+
+```sh
+./sbplsbpl --interpret example.sbpl
+```
+
+### Command-line options
+
+| Option | Effect |
+| --- | --- |
+| `-r`, `--run` | Run the generated executable after compilation. |
+| `-s`, `--silent` | Suppress compiler status messages. |
+| `--no-asm` | Discard the temporary assembly file after linking. |
+| `--interpret` | Run the program in the interpreter. |
+| `--unsafe` | Disable many type checks during native compilation. Some checks, including those for dereferencing opaque pointers, still apply. |
+
+Pass exactly one source file. In interpreter mode, put program arguments after `--`, as in `./sbplsbpl --interpret program.sbpl -- one two`. You cannot combine `--interpret` with `--run` or `--unsafe`. Interpreter status messages use the `hssbpl:` prefix for compatibility.
+
+For more programs, see [tests/shared/](tests/shared/) and the [hssbpl examples](https://github.com/omyyys/hssbpl/tree/main/examples).
+
+## SBPL basics
+
+This complete program prints `25`.
+
+```sbpl
+include "stdio.sbpl"
+
+func square int64 : int64 in
+    dup *
+end
+
+5 square puti64
+```
+
+`5` pushes a value. In `square`, `dup` copies it and `*` multiplies the two copies. `puti64` prints and consumes the result. In postfix notation, `3 4 +` means `3 + 4`, and `3 4 + 2 *` means `(3 + 4) * 2`. Separate words and operators with whitespace. A semicolon begins a comment extending to the end of the line.
+
+### Values, types, and operators
+
+The core types are `int64`, `float64`, `char`, and pointers written `ptr@T`, including nested forms such as `ptr@ptr@char`. `ptr@any` is an opaque pointer type. Cast it to a concrete pointer type before dereferencing it. String literals are null-terminated character arrays and evaluate to character pointers. [std/prelude.sbpl](std/prelude.sbpl) defines `bool` (`int64`), `string` (`ptr@char`), `true`, `false`, and `NULL`.
+
+Arithmetic (`+`, `-`, `*`, `/`, `%`), comparisons (`=`, `!=`, `<`, `<=`, `>`, `>=`), bitwise operations (`&`, `|`, `~`, `<<`, `>>`), and logical operations (`!`, `&&`, `||`) use postfix notation. Arithmetic and comparisons work with supported `int64` or `float64` operands. `%` and the bitwise operators operate on integers. `int64`, `float64`, `char`, and `ptr@T` are also used as casts.
+
+Common stack operators are `dup` (duplicate the top value), `drop` (discard it), `swap` (exchange the top two), `over` (copy the second value to the top), and `reach` (move the third value to the top). The built-in `print` prints an integer followed by a newline. The library provides other output functions.
+
+### Bindings and memory
+
+`let` consumes stack values and binds them to names. In the first line below, `x` gets `5` and `y` gets `6`. Another `let` can rebind a name.
+
+```sbpl
+5 6 let x y
+x y + print       ; 11
+
+10 let x
+x print          ; 10
+```
+
+`var name T` reserves one object of type `T`. `declare name T count` reserves an array of `count` such objects. Referencing either name pushes its address (`ptr@T`). The count must be positive. It can be a compile-time postfix integer expression using `+`, `-`, `*`, `/`, and constants expanded by `define`.
+
+`??` reads through a typed pointer and `!!` stores a value through it. The standard prelude provides indexed helpers such as `int64??`, `int64$$`, `char??`, and `char$$`.
+
+```sbpl
+include "prelude.sbpl"
+
+declare numbers int64 4
+numbers 0 42 int64$$
+numbers 0 int64?? print   ; 42
+```
+
+### Structs
+
+Declare a struct at the top level with a name and a type for each field.
+
+```sbpl
+struct Point in
+    x int64
+    y int64
+end
+
+var p Point
+p Point.x 10 !!
+p Point.y 20 !!
+p Point.x ?? p Point.y ?? + print   ; 30
+sizeof@Point print                  ; 16
+```
+
+`p` pushes a `ptr@Point`. The word `Point.x` consumes that pointer and pushes a `ptr@int64` to the field. Use `??` and `!!` to read and write individual fields. Whole structs cannot be loaded or stored on the stack. Functions take and return struct pointers such as `ptr@Point`.
+
+`sizeof@Point` gives the size in bytes, including alignment padding. With `declare points Point 3`, `points 1 +` points to the second element. Structs can contain other structs inline. Recursive links must use pointers, as in `struct Node in value int64 next ptr@Node end`.
+
+### Functions and control flow
+
+A function declares the types it consumes before `:` and the types it leaves on the stack after it. Either side can be empty.
+
+```sbpl
+include "stdio.sbpl"
+
+func add_three int64 : int64 in
+    3 +
+end
+
+func greet : in
+    "Hello" puts
+end
+
+5 add_three print
+greet
+```
+
+A function is invoked by writing its name. The type checker tracks stack types through operations, validates function inputs and outputs, and requires compatible stack effects across control-flow branches and loops.
+
+At `then` or `do`, SBPL pops the top value to decide whether to enter the block. Zero is false and nonzero is true.
+
+```sbpl
+include "stdio.sbpl"
+
+10 let n
+
+while n 0 > do
+    n print
+    n 1 - let n
+end
+
+if n 0 = then
+    "Finished" puts
+else
+    "Unexpected value" puts
+end
+```
+
+### Includes and definitions
+
+`include "file.sbpl"` inserts another source file during lexing, and repeated includes of the same resolved file are skipped. `define NAME replacement` creates a textual macro expanded by the lexer. Definitions can refer to other definitions.
+
+```sbpl
+define SIZE 8
+define DOUBLE dup +
+
+SIZE DOUBLE print   ; 16
+```
+
+The standard library uses these preprocessing directives for type aliases, constants, and short utility expressions.
+
+## Standard library
+
+`include` looks first in the directory of the including file, then in `std/` next to the compiler executable.
+
+| Module | Contents |
+| --- | --- |
+| [`linux.sbpl`](std/linux.sbpl) | Wrappers for Linux system calls (I/O, processes, memory, time). |
+| [`prelude.sbpl`](std/prelude.sbpl) | Common aliases and constants, typed memory access, character predicates, process and time helpers. |
+| [`string.sbpl`](std/string.sbpl) | Memory and C-style string operations, searching, copying, and integer conversion. |
+| [`stdio.sbpl`](std/stdio.sbpl) | Console/file I/O and printing integers, floats, characters, and strings. |
+| [`malloc.sbpl`](std/malloc.sbpl) | `malloc`, `calloc`, `realloc`, and `free` |
+| [`math.sbpl`](std/math.sbpl) | Mathematical constants and functions, including trigonometry, powers, and logarithms. |
+| [`random.sbpl`](std/random.sbpl) | Seeded pseudorandom integers and floating-point values. |
+| [`complex.sbpl`](std/complex.sbpl) | Heap-allocated complex values and arithmetic. |
+
+The standard library is written in SBPL. Higher-level modules include their own dependencies. For example, including `stdio.sbpl` also brings in `string.sbpl` and `prelude.sbpl`.
+
+## Tests
+
+With Python 3 installed, run the following commands from the repository root. The suite uses `build/stage2` and compares selected results with `build/hssbpl`, so keep the sibling `hssbpl` checkout available.
+
+```sh
+python3 -m pip install -r requirements-dev.txt
+make test
+```
+
+Use `python3 -m pytest -m native` or `python3 -m pytest -m interpreter` to run one backend, or `python3 -m pytest -k struct` to focus on structs.
+
+| Fixture directory | Backends | Expected result |
+| --- | --- | --- |
+| `tests/shared/` | Native and interpreter | Exact stdout in a matching `.txt` file |
+| `tests/errors/lexer/`, `tests/errors/parser/`, `tests/errors/typecheck/`, `tests/errors/runtime/` | Interpreter | Exact diagnostic in a matching `.err` file and optional stdout in a `.txt` file |
+
+To add a case, place a `.sbpl` program and its expected result in the same directory with the same base name. In `.err` files, omit the filename and start with the line and column. Include any additional diagnostic lines.
+
+Run `python3 -m pytest --update-golden` to regenerate shared `.txt` files from the interpreter. The native tests compare their output against those files. The command leaves `.err` files unchanged. Review the changes before committing.

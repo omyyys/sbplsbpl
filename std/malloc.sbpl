@@ -1,100 +1,274 @@
 include "stdio.sbpl"
 
+define MALLOC_CHUNK_SIZE 65536
+define MALLOC_ALIGNMENT sizeof(ptr)
+define MALLOC_MIN_PAYLOAD MALLOC_ALIGNMENT
+define MALLOC_MAX_INT 9223372036854775807
+
+; A live block points to itself; free blocks link in increasing address order
 struct Malloc_Block in
     size int64
     next ptr@Malloc_Block
 end
 
 var __malloc_free_list__ ptr@Malloc_Block
-__malloc_free_list__ NULL ptr@Malloc_Block !!
+var __malloc_base__ ptr@char
+var __malloc_end__ ptr@char
 
 func align_up int64 : int64 in
     let n
-    sizeof(ptr) let a
-
-    n a 1 - +
-    a 1 - ~
-    &
+    MALLOC_ALIGNMENT 1 - let mask
+    if n MALLOC_MAX_INT mask - > then 0 return end
+    n mask + mask ~ &
 end
 
 func sbrk int64 : ptr@any in
     let increment
-    NULL sys_brk ptr@any let old_brk
-    old_brk increment + let new_brk
+    NULL sys_brk let old
+    if old int64 0 <= then NULL return end
+    if increment MALLOC_MAX_INT old int64 - > then NULL return end
 
-    if new_brk sys_brk old_brk != then old_brk else NULL end
+    old increment + let target
+    if target int64 0 <= target ptr@char __malloc_end__ ?? < || then NULL return end
+    if target sys_brk target = then old else NULL end
 end
 
-func malloc int64 : ptr@any in
-    let size
-    if size 0 <= then NULL return end
+func __malloc_size__ int64 : int64 in
+    let n
+    if n 0 <= then 0 return end
+    n align_up let size
+    if size MALLOC_MAX_INT sizeof@Malloc_Block - > then 0 else size end
+end
 
-    size align_up let size
+func __malloc_limit__ ptr@Malloc_Block : ptr@char in
+    dup 1 + ptr@char swap Malloc_Block.size ?? +
+end
 
-    NULL ptr@Malloc_Block let prev
-    __malloc_free_list__ ?? let cur
+func __malloc_grow__ ptr@Malloc_Block int64 : ptr@Malloc_Block in
+    let b size
+    NULL ptr@Malloc_Block let failed
+    NULL sys_brk ptr@char let old
+    if old int64 0 <= then failed return end
 
-    while cur NULL != do
-        if cur Malloc_Block.size ?? size >= then
-            if prev NULL != then
-                prev Malloc_Block.next cur Malloc_Block.next ?? !!
-            else
-                __malloc_free_list__ cur Malloc_Block.next ?? !!
-            end
-
-            cur 1 + ptr@any return
-        end
-
-        cur let prev
-        cur Malloc_Block.next ?? let cur
+    if __malloc_end__ ?? NULL = then
+        old int64 align_up ptr@Malloc_Block let b
+        if b NULL = then failed return end
+    elif old __malloc_end__ ?? != then
+        failed return
     end
 
-    sizeof@Malloc_Block size + let total
-    total sbrk ptr@Malloc_Block let b
-    if b NULL = then NULL return end
+    if b int64 MALLOC_MAX_INT sizeof@Malloc_Block - > then failed return end
+    b 1 + ptr@char let data
+    if size MALLOC_MAX_INT data int64 - > then failed return end
+    data size + let needed
+    needed let limit
 
-    b Malloc_Block.size size !!
+    if needed old - MALLOC_CHUNK_SIZE < old int64 MALLOC_MAX_INT MALLOC_CHUNK_SIZE - <= && then
+        old MALLOC_CHUNK_SIZE + int64 MALLOC_ALIGNMENT 1 - ~ & ptr@char let limit
+    end
+
+    if limit sys_brk limit != then
+        if limit needed = then failed return end
+        if needed sys_brk needed != then failed return end
+        needed let limit
+    end
+
+    if __malloc_base__ ?? NULL = then __malloc_base__ b ptr@char !! end
+    __malloc_end__ limit !!
+    b Malloc_Block.size limit data - !!
+    b
+end
+
+func __malloc_position__ ptr@Malloc_Block : ptr@ptr@Malloc_Block ptr@Malloc_Block in
+    let b
+    NULL ptr@Malloc_Block let prev
+    __malloc_free_list__ let link
+
+    while link ?? NULL != link ?? b < && do
+        link ?? let prev
+        prev Malloc_Block.next let link
+    end
+
+    prev link
+end
+
+func __malloc_merge__ ptr@Malloc_Block : in
+    let b
+    b Malloc_Block.next ?? let next
+    if next NULL = b __malloc_limit__ next ptr@char != || then return end
+
+    b Malloc_Block.size next __malloc_limit__ b 1 + ptr@char - !!
+    b Malloc_Block.next next Malloc_Block.next ?? !!
+end
+
+func __malloc_insert__ ptr@Malloc_Block ptr@ptr@Malloc_Block : in
+    let b link
+    b Malloc_Block.next link ?? !!
+    link b !!
+    b __malloc_merge__
+end
+
+func __malloc_use__ ptr@Malloc_Block int64 ptr@ptr@Malloc_Block : ptr@any in
+    let b size link
+    b Malloc_Block.next b !!
+    b Malloc_Block.size ?? size - let spare
+
+    if spare sizeof@Malloc_Block MALLOC_MIN_PAYLOAD + >= then
+        b Malloc_Block.size size !!
+        b __malloc_limit__ ptr@Malloc_Block let rest
+        rest Malloc_Block.size spare sizeof@Malloc_Block - !!
+        rest link __malloc_insert__
+    end
+
     b 1 + ptr@any
 end
 
+func malloc int64 : ptr@any in
+    __malloc_size__ let size
+    if size 0 = then NULL return end
+
+    __malloc_free_list__ let link
+    while link ?? NULL != do
+        link ?? let b
+        if b Malloc_Block.size ?? size >= b __malloc_limit__ __malloc_end__ ?? = || then
+            if b Malloc_Block.size ?? size < then
+                if b size __malloc_grow__ NULL = then NULL return end
+            end
+
+            link b Malloc_Block.next ?? !!
+            b size link __malloc_use__ return
+        end
+
+        b Malloc_Block.next let link
+    end
+
+    __malloc_end__ ?? ptr@Malloc_Block size __malloc_grow__ let b
+    if b NULL = then NULL return end
+    b size link __malloc_use__
+end
+
+func __malloc_block__ ptr@any : ptr@Malloc_Block in
+    ptr@char let p
+    if p __malloc_base__ ?? sizeof@Malloc_Block + >= p __malloc_end__ ?? < && then
+        if p int64 MALLOC_ALIGNMENT % 0 = then
+            p ptr@Malloc_Block 1 - let b
+            if b Malloc_Block.next ?? b = then b return end
+        end
+    end
+
+    "malloc: invalid or already freed pointer" eputs
+    1 exit
+    NULL ptr@Malloc_Block
+end
+
 func free ptr@any : in
-    let pt
-
-    if pt NULL = then return end
-
-    pt ptr@Malloc_Block 1 - let b
-    b Malloc_Block.next __malloc_free_list__ ?? !!
-    __malloc_free_list__ b !!
+    if dup NULL = then drop return end
+    __malloc_block__ let b
+    b __malloc_position__ let prev link
+    b link __malloc_insert__
+    if prev NULL != then prev __malloc_merge__ end
 end
 
 func calloc int64 int64 : ptr@any in
-    * let size
+    let count width
+    if count 0 <= width 0 <= || then NULL return end
+    if count MALLOC_MAX_INT width / > then NULL return end
 
-    size malloc let m
-    if m NULL = then NULL return end
-
-    m 0 size memset
-    m
+    count width * let size
+    size malloc let p
+    if p NULL != then p 0 size memset end
+    p
 end
 
 func realloc ptr@any int64 : ptr@any in
-    let old_block new_size
+    let p n
+    if p NULL = then n malloc return end
+    if n 0 = then p free NULL return end
 
-    if old_block NULL = then new_size malloc return end
-    if new_size 0 <= then old_block free NULL return end
+    n __malloc_size__ let size
+    if size 0 = then NULL return end
 
-    new_size align_up let new_size
+    p __malloc_block__ let b
+    b Malloc_Block.size ?? let old
+    if old size >= old size - sizeof@Malloc_Block MALLOC_MIN_PAYLOAD + < && then p return end
 
-    old_block ptr@Malloc_Block 1 - let b
-    b Malloc_Block.size ?? let old_size
+    b __malloc_position__ let unused link
+    if size old < then b size link __malloc_use__ return end
 
-    if new_size old_size = then old_block return end
+    link ?? let next
+    b __malloc_limit__ let limit
+    next ptr@char limit = let adjacent
+    if adjacent then next __malloc_limit__ let limit end
+    limit p ptr@char - let available
 
-    new_size malloc let new_block
-    if new_block NULL = then NULL return end
+    if available size >= then b Malloc_Block.size available !!
+    elif limit __malloc_end__ ?? = then b size __malloc_grow__ drop end
 
-    new_block old_block if old_size new_size < then old_size else new_size end memcpy
-    old_block free
+    if b Malloc_Block.size ?? size >= then
+        if adjacent then link next Malloc_Block.next ?? !! end
+        b size link __malloc_use__ return
+    end
 
-    new_block
+    size malloc let replacement
+    if replacement NULL = then NULL return end
+    replacement p old memcpy
+    p free
+    replacement
+end
+
+func __malloc_inspect__ bool : bool in
+    let report
+    __malloc_base__ ?? let start
+    __malloc_end__ ?? let limit
+    __malloc_free_list__ ?? let next
+    if start NULL = limit NULL = != then false return end
+    if start limit > start int64 MALLOC_ALIGNMENT % 0 != || then false return end
+    if limit NULL sys_brk ptr@char > then false return end
+
+    0 let allocated
+    0 let available
+    0 let largest
+    0 let count
+    start let p
+
+    ; Walk through physical blocks and the free list together without following unchecked links
+    while p limit < do
+        if limit p - sizeof@Malloc_Block < then false return end
+        p ptr@Malloc_Block let b
+        b Malloc_Block.size ?? let size
+        if size MALLOC_MIN_PAYLOAD < size MALLOC_ALIGNMENT % 0 != || then false return end
+        if size limit p - sizeof@Malloc_Block - > then false return end
+        b __malloc_limit__ let p
+
+        if b next = then
+            b Malloc_Block.next ?? let next
+            if next NULL != next ptr@char p <= && then false return end
+            available size + let available
+            count 1 + let count
+            if size largest > then size let largest end
+        else
+            if b Malloc_Block.next ?? b != then false return end
+            allocated size + let allocated
+        end
+    end
+
+    if next NULL != then false return end
+    if report then
+        limit start - let total
+        "Heap size: " prints total print
+        "Allocated capacity: " prints allocated print
+        "Free capacity: " prints available print
+        "Metadata: " prints total allocated - available - print
+        "Free blocks: " prints count print
+        "Largest free block: " prints largest print
+    end
+    true
+end
+
+func malloc_validate : bool in
+    false __malloc_inspect__
+end
+
+func malloc_stats : in
+    if true __malloc_inspect__ ! then "malloc: invalid heap" eputs end
 end

@@ -1,0 +1,60 @@
+include "malloc.sbpl"
+
+func check bool string : in
+    let ok message
+    if ok ! then message eputs 1 exit end
+end
+
+NULL free
+malloc_validate "empty heap" check
+0 malloc NULL = "zero size" check
+-1 -1 calloc NULL = "negative operands" check
+4611686018427387905 4 calloc NULL = "multiplication overflow" check
+9223372036854775807 malloc NULL = "alignment overflow" check
+
+1 malloc let a
+64 malloc let b
+9 malloc let c
+8 malloc ptr@int64 let guard
+guard 99 !!
+guard int64 8 % 0 = "alignment" check
+NULL sys_brk let limit
+
+a free
+c free
+b free
+malloc_validate "two-sided coalescing" check
+120 malloc ptr@int64 let p
+p a = "reuse merged block" check
+p 255 120 memset
+p 42 !!
+p 32 realloc p = "shrink in place" check
+
+9 8 calloc ptr@int64 let tail
+tail p 6 + = "reuse split remainder" check
+0 let i
+while i 9 < do
+    tail i + ?? 0 = "zero reused storage" check
+    i 1 + let i
+end
+tail free
+p 80 realloc p = "grow into adjacent block" check
+p 256 realloc ptr@int64 let moved
+moved p != "move past live neighbor" check
+moved ?? 42 = guard ?? 99 = && "preserve contents" check
+NULL sys_brk limit = "reuse within chunk" check
+guard free
+moved free
+
+65520 malloc ptr@int64 let full
+full a = "recombine entire chunk" check
+full 73 !!
+full 70000 realloc full = "extend heap in place" check
+full -1 realloc NULL = "negative resize" check
+full 9223372036854775807 realloc NULL = "oversized resize" check
+full ?? 73 = "failed resize preserves data" check
+full 0 realloc NULL = "zero resize" check
+NULL 8 realloc let fresh
+fresh NULL != "resize null pointer" check
+fresh free
+malloc_validate print

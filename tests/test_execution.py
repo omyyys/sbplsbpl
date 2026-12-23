@@ -82,14 +82,16 @@ def test_system_status(compiler, tmp_path, backend):
 
 
 @pytest.mark.parametrize("library,expression,error", [
-    ("math", "0.0 ln", b"ln requires a positive number"),
-    ("math", "-1.0 ln", b"ln requires a positive number"),
-    ("string", '"bad" stoi', b"stoi: invalid or out-of-range int64"),
-    ("string", '"9223372036854775808" stoi', b"stoi: invalid or out-of-range int64"),
+    ("assert", "false assert", b"assertion failed"),
+    ("assert", 'false "bad size" assert_msg', b"assertion failed: bad size"),
+    ("math", "0.0 ln drop", b"ln requires a positive number"),
+    ("math", "-1.0 ln drop", b"ln requires a positive number"),
+    ("string", '"bad" stoi drop', b"stoi: invalid or out-of-range int64"),
+    ("string", '"9223372036854775808" stoi drop', b"stoi: invalid or out-of-range int64"),
 ])
 def test_stdlib_error(library, expression, error, compiler, tmp_path, backend):
     source = tmp_path / "error.sbpl"
-    source.write_text(f'include "{library}.sbpl"\n{expression} drop\n')
+    source.write_text(f'include "{library}.sbpl"\n{expression}\n')
     result = subprocess.run([compiler, "-s", *backend, source], cwd=tmp_path,
                             capture_output=True, timeout=10)
     assert result.returncode == 1

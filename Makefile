@@ -1,4 +1,4 @@
-SOURCES := Makefile $(wildcard src/*.sbpl std/*.sbpl)
+SOURCES := Makefile $(wildcard src/*.sbpl std/*.sbpl std/extras/*.sbpl)
 
 .PHONY: all bootstrap verify test install rollback wasm
 

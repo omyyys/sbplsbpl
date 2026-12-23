@@ -1,0 +1,18 @@
+include "stdio.sbpl"
+
+func assert_msg bool string : in
+    let ok message
+    if ok then return end
+
+    "error: assertion failed" eprints
+    if message NULL != then
+        ": " eprints
+        message eprints
+    end
+    "" eputs
+    1 exit
+end
+
+func assert bool : in
+    NULL assert_msg
+end

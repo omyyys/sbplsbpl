@@ -3,6 +3,7 @@ include "stdio.sbpl"
 
 define MATH_TAYLOR_SERIES_MAX_TERM 20
 define MATH_HERON_TERMS 20
+define MATH_MAX_FLOAT64 1.7976931348623157e308
 
 define PI 3.14159265358979323846
 define PI_2 1.5707963267948966
@@ -328,6 +329,12 @@ end
 func ln float64 : float64 in
     let x
 
+    if x 0.0 <= then
+        "error: ln requires a positive number" eputs
+        1 exit
+    end
+    if x MATH_MAX_FLOAT64 > then x return end
+
     0 let a
     x let b
 
@@ -380,6 +387,8 @@ end
 
 func sqrt float64 : float64 in
     let s
+
+    if s 0.0 = s MATH_MAX_FLOAT64 > || then s return end
 
     if s 0.0 < then
         "error: cannot compute sqrt of negative number" eputs

@@ -228,46 +228,58 @@ func strrev string : in
     end
 end
 
-func stoi string : int64 in
+func __skip_space__ string : string in
     let s
-    1 0 0 let sign res i
+    while s ?? isspace? s ?? '\r' = || do s 1 + let s end
+    s
+end
 
-    while s i char?? ' ' = do
-        i 1 + let i
+; Returns value followed by success flag
+func try_stoi string : bool int64 in
+    if dup NULL = then drop 0 false return end
+    __skip_space__ let s
+    s ?? '-' = let negative
+    if negative s ?? '+' = || then s 1 + let s end
+    if s ?? isdigit? ! then 0 false return end
+
+    ; Accumulate below zero so the minimum int64 is representable
+    if negative then -9223372036854775808 else -9223372036854775807 end let limit
+    limit 10 / let cutoff
+    0 let value
+
+    while s ?? isdigit? do
+        if value cutoff < then 0 false return end
+        value 10 * let value
+        s ?? int64 48 - let digit
+        if value limit digit + < then 0 false return end
+        value digit - let value
+        s 1 + let s
     end
 
-    if s i char?? dup '-' = swap '+' = || then
-        if s i char?? '-' = then 
-            -1 let sign
-        end
-        i 1 + let i
-    end
+    if s __skip_space__ ?? then 0 false return end
+    if negative then value else 0 value - end true
+end
 
-    while s i char?? dup '0' >= swap '9' <= && do
-        s i char?? '0' - int64
-        10 res * + let res
-        i 1 + let i
+func stoi string : int64 in
+    try_stoi
+    if ! then
+        2 "error: stoi: invalid or out-of-range int64\n" dup strlen sys_write drop
+        1 exit
     end
-
-    res sign *
 end
 
 func itos int64 ptr@char int64 : in 
     let num buf base
     0 let i
-    false let is_negative
+    num 0 < base 10 = && let is_negative
 
     if num 0 = then
         buf 0 '0'  char$$
         buf 1 '\0' char$$
     else 
-        if num 0 < base 10 = && then
-            true let is_negative
-            num negi64 let num
-        end
-
         while num 0 != do
-            num base % let rem 
+            num base % let rem
+            if is_negative then 0 rem - let rem end
             if rem 9 > then
                 buf i rem 10 - 'a' + char$$
             else

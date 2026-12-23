@@ -35,6 +35,68 @@ def test_execution(source, compiler, tmp_path, pytestconfig, backend):
         assert result.stdout == golden.read_bytes()
 
 
+def test_stdio_input(compiler, tmp_path, backend):
+    (tmp_path / "input").write_bytes(b"Axy\nwide\nz")
+    source = tmp_path / "read.sbpl"
+    source.write_text('''include "stdio.sbpl"
+declare raw char 6
+raw 'L' !!
+raw 5 + 'R' !!
+raw 1 + let buf
+
+"input" fopenr let fd
+fd getc putchar
+getchar putchar getchar putchar
+fd buf 4 fgets print buf puts
+fd buf 4 fgets print buf puts
+fd buf 4 fgets print buf puts
+fd buf 4 fgets print buf puts
+fd getc int64 print
+fd sys_close drop
+fd buf 4 fgets print buf puts
+
+buf 'T' !!
+buf 0 gets buf ?? putchar
+buf 1 gets buf puts
+buf 4 gets buf puts
+buf 4 gets buf puts
+buf 4 gets buf puts
+buf 4 gets buf puts
+buf 4 gets buf puts
+raw ?? putchar raw 5 + ?? putchar
+''')
+    result = subprocess.run([compiler, "-s", *backend, source], cwd=tmp_path,
+                            input=b"XY\nabcdef\nend\nok", capture_output=True, timeout=10)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == b"AXY2\nxy\n3\nwid\n1\ne\n1\nz\n0\n-9\n\nT\n\nabc\nend\nok\n\nLR"
+    assert result.stderr == b""
+
+
+def test_system_status(compiler, tmp_path, backend):
+    source = tmp_path / "status.sbpl"
+    source.write_text('include "prelude.sbpl"\n"exit 42" system print\n"kill -TERM $$" system print\n')
+    result = subprocess.run([compiler, "-s", *backend, source], cwd=tmp_path,
+                            capture_output=True, check=True, timeout=10)
+    assert result.stdout == b"42\n143\n"
+    assert result.stderr == b""
+
+
+@pytest.mark.parametrize("library,expression,error", [
+    ("math", "0.0 ln", b"ln requires a positive number"),
+    ("math", "-1.0 ln", b"ln requires a positive number"),
+    ("string", '"bad" stoi', b"stoi: invalid or out-of-range int64"),
+    ("string", '"9223372036854775808" stoi', b"stoi: invalid or out-of-range int64"),
+])
+def test_stdlib_error(library, expression, error, compiler, tmp_path, backend):
+    source = tmp_path / "error.sbpl"
+    source.write_text(f'include "{library}.sbpl"\n{expression} drop\n')
+    result = subprocess.run([compiler, "-s", *backend, source], cwd=tmp_path,
+                            capture_output=True, timeout=10)
+    assert result.returncode == 1
+    assert result.stderr == b"error: " + error + b"\n"
+    assert result.stdout == b""
+
+
 @pytest.mark.interpreter
 def test_include_search(compiler, tmp_path):
     binary = shutil.copy(compiler, tmp_path)

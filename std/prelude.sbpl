@@ -96,7 +96,7 @@ func sleep float64 : in
 end
 
 func wait_exited? int64 : bool in 127 & 0 = end
-func wait_exit_code int64 : int64 in  end
+func wait_exit_code int64 : int64 in 8 >> 255 & end
 func wait_term_sig int64 : int64 in 127 & end
 func wait_signaled? int64 : bool in wait_term_sig 0 != end
 
@@ -123,7 +123,10 @@ func system string : int64 in
 
     while true do
         pid status 0 NULL sys_wait4 let r
-        if r pid = then status ?? wait_exit_code return end 
+        if r pid = then
+            if status ?? wait_signaled? then 128 status ?? wait_term_sig + return end
+            status ?? wait_exit_code return
+        end
         if r 0 < then -1 return end
     end
 

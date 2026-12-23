@@ -92,46 +92,56 @@ func drain_stdin_line : in
     end
 end
 
-; removes newline
-func fgets int64 ptr@char int64 : int64 in fread end
+; The capacity includes the terminator, the returned length excludes the newline
+func fgets int64 ptr@char int64 : int64 in
+    let fd buf count
+    if count 0 <= then 0 return end
+
+    0 let n
+    while n count 1 - < do
+        fd buf n + 1 fread let result
+        if result 1 != then
+            buf n '\0' char$$
+            if n 0 = then result else n end return
+        end
+
+        if buf n char?? '\n' = then
+            buf n '\0' char$$
+            n return
+        end
+        n 1 + let n
+    end
+
+    buf n '\0' char$$
+    n
+end
 
 func gets ptr@char int64 : in
     let buf count
-    STDIN buf count fgets let chars_read
-    buf chars_read 1 - '\0' char$$
-    if chars_read count > then drain_stdin_line end
+    if count 0 <= then return end
+    STDIN buf count fgets let n
+    if count 1 > n count 1 - = && then drain_stdin_line end
 end
 
 func getc int64 : char in
     let fd
     var getc_result char
 
-    fd getc_result 1 fread drop
+    if fd getc_result 1 fread 1 != then '\0' return end
     getc_result ??
-    drain_stdin_line
 end
 
 func getchar : char in
     STDIN getc
 end
 
-; No newline
 func printi64 int64 : in
     declare print_buf char 25
     print_buf itos10
     print_buf prints
 end
 
-func puti64 int64 : in
-    let x 
-
-    if x 0 < then
-        "-" prints
-        x absi64 print
-    else 
-        x print
-    end
-end
+func puti64 int64 : in print end
 
 func __print_padded_int64__ int64 int64 : in
     let v width 

@@ -112,7 +112,7 @@ func parse_struct ptr@Lexer : in
             STDERR tok Token.start ?? tok Token.length ?? sys_write drop
             "\"" eputs 1 exit
         end
-        if tok Token.kind ?? TOK_INT = then "TokIntLit " eprints tok Token.start ?? stoi eprint_int "" eputs 1 exit end
+        if tok Token.kind ?? TOK_INT = then "TokIntLit " eprints tok token_integer eprint_int "" eputs 1 exit end
         if tok Token.op ?? ':' = then "TokColon" eputs 1 exit end
         "unexpected token" eputs 1 exit
     end

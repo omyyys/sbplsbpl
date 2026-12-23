@@ -1,0 +1,33 @@
+include "math.sbpl"
+
+0.0 sqrt 0.0 = print
+1.0 -0.0 sqrt / 0.0 < print
+9.0 sqrt 3.0 = print
+1.0 ln 0.0 = print
+1.0 0.0 / let inf
+inf ln inf = inf sqrt inf = && print
+
+-9223372036854775808 puti64
+-9223372036854775808 printi64 '\n' putchar
+10752 wait_exit_code print
+131071 wait_exit_code print
+
+"\t+42 \r\n" stoi print
+"-9223372036854775808" stoi print
+"9223372036854775807" stoi print
+"0" try_stoi print print
+9223372036854775808 print
+
+func reject string : in
+    let text
+    text try_stoi let value ok
+    if ok value 0 != || then text eputs 1 exit end
+end
+
+"" reject
+" - " reject
+"12x" reject
+"1 2" reject
+"9223372036854775808" reject
+"-9223372036854775809" reject
+"100000000000000000000" reject

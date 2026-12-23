@@ -249,6 +249,22 @@ func same_word? ptr@Instruction ptr@Instruction : bool in
     a Instruction.word ?? b Instruction.word ?? len memeq?
 end
 
+; Integer tokens are length-delimited and wrap to 64 bits.
+func token_integer ptr@Token : int64 in
+    let tok
+    tok Token.start ?? let p
+    p tok Token.length ?? + let last
+    p ?? '-' = let negative
+    if negative then p 1 + let p end
+
+    0 let value
+    while p last < do
+        value 10 * p ?? int64 48 - + let value
+        p 1 + let p
+    end
+    if negative then 0 value - else value end
+end
+
 include "structs.sbpl"
 
 func check_name ptr@Token : in
@@ -342,7 +358,7 @@ func parse_signature ptr@Lexer ptr@Instruction int64 : in
                 tok Token.pos "error" diagnostic
 
                 if outputs then "expected TokIn" else "expected TokColon" end eprints
-                " but got TokIntLit " eprints tok Token.start ?? stoi eprint_int "" eputs 1 exit
+                " but got TokIntLit " eprints tok token_integer eprint_int "" eputs 1 exit
             end
 
             if newline then tok Token.pos "expected in" lexer_error end
@@ -497,7 +513,7 @@ func read_instruction ptr@Token ptr@Instruction : in
 
     if tok Token.kind ?? TOK_INT = then
         ins Instruction.op PUSH_INT !!
-        ins Instruction.value start stoi !!
+        ins Instruction.value tok token_integer !!
 
     elif tok Token.kind ?? TOK_FLOAT = then
         ins Instruction.op PUSH_FLOAT !!

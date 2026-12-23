@@ -35,7 +35,7 @@ def test_missing_input(compiler, tmp_path):
 ])
 def test_unsafe_skips_validation(name, compiler, tmp_path):
     source = ERRORS / "typecheck" / f"{name}.sbpl"
-    subprocess.run([compiler, "-s", "--unsafe", "--no-asm", "-o", "program", source],
+    subprocess.run([compiler, "-s", "--unsafe", "-o", "program", source],
                    cwd=tmp_path, check=True, timeout=10)
 
 

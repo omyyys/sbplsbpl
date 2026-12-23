@@ -32,7 +32,6 @@ func parse_options : int64 string in
     false let interpreting
     false let run
     false let target_set
-    keep_asm true !!
     0 let files
     NULL ptr@char let file
     argc let first_guest
@@ -79,8 +78,8 @@ func parse_options : int64 string in
         elif arg "--silent" streq? arg "-s" streq? || then
             silent true !!
 
-        elif arg "--no-asm" streq? then
-            keep_asm false !!
+        elif arg "--keep-asm" streq? then
+            keep_asm true !!
 
         elif arg ?? '-' != then
             arg let file

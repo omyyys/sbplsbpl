@@ -26,7 +26,7 @@ def wasm(compiler, tmp_path, monkeypatch):
     "loops", "operators", "preprocess", "recursion", "returns", "stack",
 ])
 def test_wasm_execution(name, wasm, tmp_path):
-    result = wasm("--run", "--no-asm", "-o", "my program", SHARED / f"{name}.sbpl")
+    result = wasm("--run", "-o", "my program", SHARED / f"{name}.sbpl")
     assert result.stdout == (SHARED / f"{name}.txt").read_bytes()
     assert result.stderr == b""
     assert (tmp_path / "my program").is_file()
@@ -43,7 +43,7 @@ end
 
 5 square puti64
 ''')
-    wasm(source.name)
+    wasm("--keep-asm", source.name)
     binary = source.with_suffix(".wasm")
     assert binary.read_bytes().startswith(b"\0asm")
     assert b"wasi_snapshot_preview1" in source.with_suffix(".wat").read_bytes()
@@ -54,7 +54,7 @@ func unused : in argc print end
 -42 puti64 0 print -9223372036854775808 print 9223372036854775807 print
 "error" eprints
 ''')
-    result = wasm("--output", "custom.wasm", "-r", source.name)
+    result = wasm("--keep-asm", "--output", "custom.wasm", "-r", source.name)
     assert result.stdout == b"25\n-42\n0\n-9223372036854775808\n9223372036854775807\n"
     assert result.stderr == b"error"
     assert (tmp_path / "custom.wat").is_file()

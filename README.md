@@ -17,7 +17,7 @@ cd sbpl
 make
 ```
 
-On a fresh checkout, `make` builds the Haskell compiler and uses it to compile [src/main.sbpl](src/main.sbpl) into `./sbpl`. To build the next compiler, `make` then runs `./sbpl -o build/stage2 src/main.sbpl`. If your installed compiler predates `-o`, run `make bootstrap` once before running `make`.
+On a fresh checkout, `make` builds the Haskell compiler and uses it to compile [src/main.sbpl](src/main.sbpl) into `./sbpl`. To build the next compiler, `make` then runs `./sbpl --keep-asm -o build/stage2 src/main.sbpl`. If your installed compiler predates `--keep-asm`, run `make bootstrap` once before running `make`.
 
 After editing the compiler, use `make` to rebuild `build/stage2` and try your changes there. These targets manage the compiler in the repository root.
 
@@ -32,14 +32,14 @@ After editing the compiler, use `make` to rebuild `build/stage2` and try your ch
 
 The [variable binding test](tests/shared/let.sbpl) shows how to update named values with `let`. Its `while` loop counts down from 3, adding 10, 20, and 30 to a running total. The last two lines of output show the total (`60`) and the final counter value (`0`).
 
-From the repository root, use `-o` to keep the executable and assembly in the `build/` directory created by `make`.
+From the repository root, use `-o` to keep the executable in the `build/` directory created by `make`.
 
 ```sh
 ./sbpl -o build/let tests/shared/let.sbpl
 ./build/let
 ```
 
-This creates `build/let` and `build/let.asm`. Without `-o`, the compiler writes `let` and `let.asm` beside the source file. To compile and run in one step, use `--run`.
+This creates `build/let`. Without `-o`, the compiler writes `let` beside the source file. To compile and run in one step, use `--run`.
 
 ```sh
 ./sbpl --run --output build/let tests/shared/let.sbpl
@@ -55,10 +55,10 @@ The interpreter uses the same parser and type checker and runs the program direc
 
 | Option | Effect |
 | --- | --- |
-| `-o FILE`, `--output FILE` | Write the executable to `FILE` and the assembly to `FILE.asm`. The parent directory must exist. |
+| `-o FILE`, `--output FILE` | Write the executable to `FILE`. The parent directory must exist. |
 | `-r`, `--run` | Run the generated executable after compilation. |
 | `-s`, `--silent` | Suppress compiler and interpreter status messages. |
-| `--no-asm` | Discard the temporary assembly file after linking. |
+| `--keep-asm` | Keep the assembly file (`.asm` or `.wat`) after compilation. By default it is discarded. |
 | `--interpret` | Run the program in the interpreter. |
 | `--unsafe` | Disable many type checks during native compilation. Some checks, including those for dereferencing opaque pointers, still apply. |
 

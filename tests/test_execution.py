@@ -11,7 +11,7 @@ SHARED = ROOT / "tests" / "shared"
 
 @pytest.fixture(params=[
     pytest.param(["--interpret"], marks=pytest.mark.interpreter, id="interpreter"),
-    pytest.param(["--run", "--no-asm", "-o", "program"], marks=pytest.mark.native, id="native"),
+    pytest.param(["--run", "-o", "program"], marks=pytest.mark.native, id="native"),
 ])
 def backend(request):
     return request.param
@@ -100,7 +100,7 @@ SYS_WRITE __syscall0__ print
 def test_native_driver(compiler, tmp_path):
     source = tmp_path / "test 1.2.sbpl"
     source.write_text('include "linux.sbpl"\nvar c char\nc 321 !!\nc ?? int64 sys_exit drop\n')
-    args = [compiler, "--unsafe", "-s", source.name]
+    args = [compiler, "--unsafe", "--keep-asm", "-s", source.name]
     subprocess.run(args, cwd=tmp_path, timeout=10, check=True)
     binary = source.with_suffix("")
     asm = source.with_suffix(".asm")
@@ -127,12 +127,12 @@ def test_output_path(compiler, tmp_path):
                               timeout=10, check=True)
 
     binary = dest / "my program.v1"
-    run("-o", binary.relative_to(tmp_path), source.name)
+    run("--keep-asm", "-o", binary.relative_to(tmp_path), source.name)
     assert (dest / "my program.v1.asm").is_file()
     assert subprocess.check_output([binary], timeout=10) == b"42\n"
 
     other = dest / "second"
-    assert run(source.name, "--output", other, "--run", "--no-asm").stdout == b"42\n"
+    assert run(source.name, "--output", other, "--run").stdout == b"42\n"
     assert other.is_file()
     assert not other.with_suffix(".asm").exists()
     assert set(tmp_path.iterdir()) == {source, dest}
@@ -153,7 +153,7 @@ def test_invalid_output(compiler, tmp_path):
         (["--interpret", "-o", "a"], b"cannot be combined"),
         (["-o", "./"], b"output is a directory"),
         (["-o", source], b"output would overwrite the input file"),
-        (["--output", "data"], b"output would overwrite the input file"),
+        (["--keep-asm", "--output", "data"], b"output would overwrite the input file"),
     ]:
         result = subprocess.run([compiler, "-s", source.name, *args], cwd=tmp_path,
                                 capture_output=True, timeout=10)
@@ -171,7 +171,8 @@ def test_bootstrap(compiler, tmp_path):
     stage2 = tmp_path / "stage2"
     stage3 = tmp_path / "stage3"
     for driver, output in [(compiler, stage2), (stage2, stage3)]:
-        subprocess.run([driver, "-s", "-o", output, source], cwd=tmp_path, timeout=30, check=True)
+        subprocess.run([driver, "-s", "--keep-asm", "-o", output, source],
+                       cwd=tmp_path, timeout=30, check=True)
     assert stage2.with_suffix(".asm").read_bytes() == stage3.with_suffix(".asm").read_bytes()
 
 
@@ -288,7 +289,7 @@ def test_broken_pipe(compiler, tmp_path):
 def test_validation_preserves_assembly(name, compiler, tmp_path):
     source = SHARED / f"{name}.sbpl"
     for output, flags in [("checked", []), ("unsafe", ["--unsafe"])]:
-        subprocess.run([compiler, "-s", *flags, "-o", output, source], cwd=tmp_path,
+        subprocess.run([compiler, "-s", "--keep-asm", *flags, "-o", output, source], cwd=tmp_path,
                        check=True, timeout=10)
     assert (tmp_path / "checked.asm").read_bytes() == (tmp_path / "unsafe.asm").read_bytes()
 
@@ -312,7 +313,7 @@ func second : in first end
 
     def compile_and_run(program):
         source.write_text(program)
-        result = subprocess.run([compiler, "-s", "--run", source.name], cwd=tmp_path,
+        result = subprocess.run([compiler, "-s", "--keep-asm", "--run", source.name], cwd=tmp_path,
                                 timeout=10, check=True, capture_output=True)
         assert result.stdout == b"hello\n"
         return source.with_suffix(".asm").read_bytes()

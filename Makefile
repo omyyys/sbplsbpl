@@ -13,10 +13,10 @@ bootstrap: build/hssbpl
 	$(call promote,build/stage1)
 
 build/stage2 build/stage2.asm &: sbpl $(SOURCES) | build/std
-	./sbpl -o build/stage2 src/main.sbpl
+	./sbpl --keep-asm -o build/stage2 src/main.sbpl
 
 verify: all
-	build/stage2 -o build/stage3 src/main.sbpl
+	build/stage2 --keep-asm -o build/stage3 src/main.sbpl
 	cmp build/stage2.asm build/stage3.asm
 
 test: all build/hssbpl

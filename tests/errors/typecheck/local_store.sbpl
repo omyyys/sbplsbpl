@@ -1,0 +1,7 @@
+var dst ptr@int64
+func bad int64 : in
+    var x int64
+    var local ptr@int64
+    if then dst else local end
+    x !!
+end

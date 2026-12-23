@@ -1,0 +1,2 @@
+4:13: type error: conflicting types for binding x: float64
+binding_branch.sbpl:2:11: note: other binding has type int64

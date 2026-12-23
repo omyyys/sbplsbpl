@@ -75,9 +75,9 @@ def test_guest_write(compiler, tmp_path):
     source.write_text(r'''
 include "stdio.sbpl"
 
-func expired : ptr@char in
+func expired : int64 in
     var c char
-    c
+    c int64
 end
 
 STDOUT "A\0B" 3 sys_write print
@@ -85,7 +85,7 @@ STDERR "error" 5 sys_write print
 STDOUT NULL 0 sys_write print
 STDOUT NULL 1 sys_write print
 STDOUT "abc" 5 sys_write print
-STDOUT expired 1 sys_write print
+STDOUT expired ptr@char 1 sys_write print
 STDOUT "abc" -1 sys_write print
 99 NULL 1 sys_write print
 SYS_WRITE __syscall0__ print

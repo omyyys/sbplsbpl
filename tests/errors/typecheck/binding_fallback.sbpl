@@ -1,0 +1,6 @@
+1 let x
+func choose int64 : float64 in
+    if then 1.0 let x else 0 drop end
+    x
+end
+0 choose int64 print

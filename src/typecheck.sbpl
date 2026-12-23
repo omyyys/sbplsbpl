@@ -30,6 +30,36 @@ func print_type int64 : in
     else "int64" end eprints
 end
 
+func check_binding ptr@Binding ptr@Binding : in
+    let earlier later
+    if earlier Binding.kind ?? later Binding.kind ?? = then return end
+
+    later Binding.name ?? let name
+    name lowering_diagnostic
+    "conflicting types for binding " eprints name write_name
+    ": " eprints later Binding.kind ?? print_type "" eputs
+    earlier Binding.name ?? Instruction.pos "note" diagnostic
+    "other binding has type " eprints earlier Binding.kind ?? print_type "" eputs
+    1 exit
+end
+
+func check_initialized ptr@Binding ptr@Binding ptr@Instruction : in
+    let bindings entry ins
+    bindings global_names ?? ins lookup let global
+    if global then
+        bindings global + let fallback
+        if fallback Binding.conditional ?? ! then
+            fallback entry check_binding
+            return
+        end
+    end
+
+    ins lowering_diagnostic
+    "binding may be uninitialized: " eprints ins write_name "" eputs
+    entry Binding.name ?? Instruction.pos "note" diagnostic "bound on only some paths" eputs
+    1 exit
+end
+
 func print_constructor int64 : in
     let kind
     0 let brackets
@@ -151,6 +181,17 @@ func require_inputs ptr@Instruction int64 int64 : in
     end
 end
 
+func check_escape ptr@Instruction int64 : in
+    let ins stack
+    if stack origin 0 = stack top_type pointer_type? ! || then return end
+    program stack origin absi64 + let name
+
+    ins Instruction.pos "type error" diagnostic
+    "pointer to local storage escapes function: " eprints name write_name "" eputs
+    name Instruction.pos "note" diagnostic "local storage declared here" eputs
+    1 exit
+end
+
 func check_output ptr@Function ptr@Instruction int64 : in
     let fn ins stack
     fn Function.results ?? let n
@@ -166,7 +207,13 @@ func check_output ptr@Function ptr@Instruction int64 : in
         i 1 + let i
     end
 
-    if matches rest 0 = && then return end
+    if matches rest 0 = && then
+        while stack do
+            ins stack check_escape
+            stack pop_type let stack
+        end
+        return
+    end
 
     if ins fn Function.declaration ?? = then
         ins Instruction.pos "type error" diagnostic
@@ -282,6 +329,7 @@ func validate_instruction ptr@TypeCheck : in
             "store type mismatch: expected " eprints detail print_type
             " but value is " eprints stack top_type print_type "" eputs 1 exit
         end
+        if stack pop_type origin 0 <= then ins stack check_escape end
 
     elif op CAST_INT = then
         if stack 0 = then ins "int64 cast requires value on stack" type_error end

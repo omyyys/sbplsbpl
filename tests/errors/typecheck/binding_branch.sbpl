@@ -1,0 +1,6 @@
+if 0 then
+    1 let x
+else
+    2.0 let x
+end
+x print

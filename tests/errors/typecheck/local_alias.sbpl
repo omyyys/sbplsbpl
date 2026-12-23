@@ -1,0 +1,6 @@
+struct S in first int64 end
+func bad int64 : ptr@int64 in
+    declare s S 2
+    if then 1 s + S.first else 0 ptr@int64 end let p
+    p dup drop return
+end

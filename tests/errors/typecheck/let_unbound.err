@@ -1,0 +1,2 @@
+11:5: type error: binding may be uninitialized: x
+let_unbound.sbpl:5:15: note: bound on only some paths

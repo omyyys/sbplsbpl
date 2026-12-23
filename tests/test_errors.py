@@ -4,19 +4,38 @@ import subprocess
 import pytest
 
 ERRORS = Path(__file__).parent / "errors"
+BINDING_CASES = [
+    "binding_branch", "binding_loop", "binding_fallback", "let_unbound",
+    "local_alias", "local_return", "local_store", "local_loop",
+]
 
 
-@pytest.mark.interpreter
-@pytest.mark.parametrize("source", sorted(ERRORS.glob("*/*.sbpl")), ids=lambda p: p.stem)
-def test_diagnostic(source, compiler, tmp_path):
+def check_diagnostic(source, compiler, tmp_path, *flags):
     local = tmp_path / source.name
     local.write_bytes(source.read_bytes())
-    result = subprocess.run([compiler, "--interpret", "--silent", local.name], cwd=tmp_path,
+    result = subprocess.run([compiler, *flags, "--silent", local.name], cwd=tmp_path,
                             capture_output=True, timeout=10)
     assert result.returncode == 1
     assert result.stderr == local.name.encode() + b":" + source.with_suffix(".err").read_bytes()
     output = source.with_suffix(".txt")
     assert result.stdout == (output.read_bytes() if output.exists() else b"")
+
+
+@pytest.mark.interpreter
+@pytest.mark.parametrize("source", sorted(ERRORS.glob("*/*.sbpl")), ids=lambda p: p.stem)
+def test_diagnostic(source, compiler, tmp_path):
+    check_diagnostic(source, compiler, tmp_path, "--interpret")
+
+
+@pytest.mark.parametrize("target", [
+    pytest.param("x86_64", marks=pytest.mark.native),
+    pytest.param("wasm", marks=pytest.mark.wasm),
+])
+def test_binding_diagnostics(target, compiler, tmp_path):
+    for name in BINDING_CASES:
+        source = ERRORS / "typecheck" / f"{name}.sbpl"
+        check_diagnostic(source, compiler, tmp_path, "--target", target, "-o", "program")
+        assert not (tmp_path / "program").exists()
 
 
 @pytest.mark.interpreter
@@ -32,6 +51,7 @@ def test_missing_input(compiler, tmp_path):
 @pytest.mark.parametrize("name", [
     "float_arithmetic", "function_arguments", "return_types", "let_underflow",
     "struct_owner", "bad_branch", "bad_loop", "syscall_number",
+    *BINDING_CASES,
 ])
 def test_unsafe_skips_validation(name, compiler, tmp_path):
     source = ERRORS / "typecheck" / f"{name}.sbpl"

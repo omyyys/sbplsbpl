@@ -110,7 +110,7 @@ func lower_field ptr@Instruction int64 int64 : int64 in
     ins Instruction.op OP_FIELD !!
     ins Instruction.steps 4 char !!
     ins Instruction.value field Field.offset ?? !!
-    stack pop_type field Field.kind ?? pointer_to push_type
+    stack pop_type field Field.kind ?? pointer_to stack origin push_value
 end
 
 func whole_struct_error ptr@Instruction string int64 : in
@@ -133,10 +133,12 @@ func lower_instruction ptr@Instruction int64 ptr@Binding int64 : int64 in
         if slot 0 = then ins stack lower_call return end
 
         bindings slot + let entry
+        if entry Binding.conditional ?? then bindings entry ins check_initialized end
         ins Instruction.value entry Binding.slot ?? !!
-        stack entry Binding.kind ?? push_type return
+        stack entry Binding.kind ?? entry Binding.origin ?? push_value return
+    end
 
-    elif op PUSH_INT = op OP_ARGC = || then
+    if op PUSH_INT = op OP_ARGC = || then
         stack TYPE_INT64 push_type return
 
     elif op PUSH_FLOAT = then
@@ -156,7 +158,7 @@ func lower_instruction ptr@Instruction int64 ptr@Binding int64 : int64 in
         ins op stack 0 record_types
         ins Instruction.op if stack top_type TYPE_FLOAT64 = then FLOAT_TO_INT else OP_NOP end !!
 
-        stack pop_type TYPE_INT64 push_type return
+        stack pop_type TYPE_INT64 stack origin push_value return
 
     elif op CAST_FLOAT = then
         ins op stack 0 record_types
@@ -174,7 +176,7 @@ func lower_instruction ptr@Instruction int64 ptr@Binding int64 : int64 in
     elif op CAST_PTR = then
         ins op stack 0 record_types
         ins Instruction.op OP_NOP !!
-        stack pop_type ins Instruction.value ?? push_type return
+        stack pop_type ins Instruction.value ?? stack origin push_value return
 
     elif op OP_READ = then
         if stack top_type pointer_type? ! then ins "?? requires ptr@T on stack" lowering_error end
@@ -211,6 +213,10 @@ func lower_instruction ptr@Instruction int64 ptr@Binding int64 : int64 in
         ins op stack result record_types
         ; An unmatched overload keeps the integer operation in unsafe builds.
         if result 0 = then TYPE_INT64 let result end
+        if result pointer_type? then
+            rest pop_type result
+            if ins Instruction.op ?? REVERSE_OFFSET_PTR = then stack else rest end origin push_value return
+        end
         rest pop_type result push_type return
     end
 
@@ -241,6 +247,7 @@ func bind_name ptr@Binding int64 ptr@Instruction int64 int64 ptr@Function : int6
 
     entry Binding.name name !!
     entry Binding.previous head !!
+    entry Binding.previous_slot bindings head latest_slot !!
     entry Binding.slot slot !!
     entry Binding.kind kind !!
     index
@@ -330,6 +337,7 @@ func lower_storage ptr@Binding int64 ptr@Instruction int64 ptr@Function : int64 
     name Instruction.value ?? let kind
     if ins Instruction.op ?? OP_VAR = then 1 else ins declare_count end let n
     bindings head name index kind pointer_to fn bind_name let head
+    if fn functions != next_check ?? NULL != && then bindings head + Binding.origin index !! end
 
     kind type_size let width
     if kind struct_type? n MAX_LAYOUT_SIZE width / > && then ins "invalid allocation size" lowering_error end
@@ -349,6 +357,70 @@ end
 define RETURNED -1
 define NO_ELSE -2
 
+declare join_indices int64 LIMIT
+
+func merge_binding ptr@Binding ptr@Binding : in
+    let dest other
+    if other Binding.conditional ?? then dest Binding.conditional true !! end
+    dest Binding.origin dup ?? other Binding.origin ?? merge_origin !!
+end
+
+func join_bindings ptr@Binding int64 int64 int64 : int64 in
+    let bindings outer left right
+    next_check ?? NULL != let checking
+
+    ; The left path determines visibility. Compare only the last binding of each name.
+    left let i
+    while checking i outer != && do
+        bindings i + let entry
+        entry Binding.name ?? let name
+        if bindings left name lookup i = then
+            bindings right name lookup let other
+            if other 0 = then
+                entry Binding.conditional true !!
+                entry Binding.origin dup ?? 0 merge_origin !!
+            else
+                bindings other + let peer
+                if other bindings outer name lookup = then peer entry else entry peer end check_binding
+                entry peer merge_binding
+            end
+        end
+        entry Binding.previous ?? let i
+    end
+
+    0 let n
+    right let i
+    while i outer != do
+        bindings i + let entry
+        entry Binding.name ?? let name
+        bindings left name lookup let target
+        if target then
+            bindings target + let dest
+            if entry Binding.slot ?? i = then entry Binding.slot dest Binding.slot ?? !! end
+            if checking target bindings outer name lookup = && bindings right name lookup i = && then
+                dest entry check_binding
+                dest Binding.origin ?? let original
+                if original entry Binding.origin ?? merge_origin original != then
+                    entry dest merge_binding
+                    join_indices n + i !!
+                    n 1 + let n
+                end
+            end
+        end
+        entry Binding.previous ?? let i
+    end
+
+    ; Keep outer bindings unchanged for other paths through the enclosing branch.
+    while n do
+        n 1 - let n
+        join_indices n + ?? let i
+        bindings i + Binding.previous left !!
+        bindings i + Binding.previous_slot bindings left latest_slot !!
+        i let left
+    end
+    left
+end
+
 func finish_branch ptr@Branch int64 ptr@Binding int64 : int64 int64 in
     let branch stack bindings head
     branch Branch.after ?? let after
@@ -356,11 +428,16 @@ func finish_branch ptr@Branch int64 ptr@Binding int64 : int64 int64 in
     branch Branch.opening ?? let opening
 
     if opening Instruction.op ?? OP_IF = then
-        opening Instruction.value branch Branch.then_names ?? !!
+        opening Instruction.value bindings
+        if after RETURNED = then head else branch Branch.then_names ?? end latest_slot !!
     end
 
     if after NO_ELSE = then
-        if stack RETURNED != then opening OP_IF stack branch Branch.before ?? record_types end
+        if stack RETURNED != then
+            opening OP_IF stack branch Branch.before ?? record_types
+            bindings outer outer head join_bindings
+            branch Branch.before ?? stack join_stack return
+        end
 
         outer branch Branch.before ?? return
 
@@ -373,20 +450,8 @@ func finish_branch ptr@Branch int64 ptr@Binding int64 : int64 int64 in
 
     opening OP_ELSE stack after record_types
 
-    ; The then branch determines visible names. Both paths write to the same slots.
-    while head outer != do
-        bindings head + let entry
-
-        if entry Binding.slot ?? head = then
-            bindings branch Branch.then_names ?? entry Binding.name ?? lookup let target
-
-            if target then entry Binding.slot bindings target + Binding.slot ?? !! end
-        end
-
-        entry Binding.previous ?? let head
-    end
-
-    branch Branch.then_names ?? stack
+    bindings outer branch Branch.then_names ?? head join_bindings
+    stack after join_stack
 end
 
 func lower_body int64 ptr@Instruction ptr@Branch ptr@Binding int64 : int64 in
@@ -453,6 +518,7 @@ func lower_body int64 ptr@Instruction ptr@Branch ptr@Binding int64 : int64 in
 
             if op OP_DO = then
                 branch Branch.opening ?? OP_DO stack branch Branch.before ?? record_types
+                branch Branch.after stack !!
 
             else
                 branch Branch.before stack !!
@@ -461,10 +527,13 @@ func lower_body int64 ptr@Instruction ptr@Branch ptr@Binding int64 : int64 in
         elif op OP_LOOP = then
             if stack RETURNED != then
                 branch Branch.opening ?? OP_LOOP stack branch Branch.before ?? record_types
+                branch Branch.outer ?? let outer
+                bindings outer outer head join_bindings let head
+                branch Branch.after ?? stack join_stack let stack
+            else
+                branch Branch.after ?? let stack
+                branch Branch.outer ?? let head
             end
-
-            branch Branch.before ?? let stack
-            branch Branch.outer ?? let head
             branch 1 - let branch
 
         elif op OP_END = then
@@ -484,6 +553,7 @@ func lower_body int64 ptr@Instruction ptr@Branch ptr@Binding int64 : int64 in
             i n + let last
             while n do
                 bindings head ins n + i n + stack top_type fn bind_name let head
+                bindings head + Binding.origin stack origin !!
                 stack pop_type let stack
                 n 1 - let n
             end

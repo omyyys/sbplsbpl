@@ -1,0 +1,8 @@
+func bad ptr@char : ptr@char in
+    let p
+    var c char
+    while argc do
+        c let p
+    end
+    p
+end

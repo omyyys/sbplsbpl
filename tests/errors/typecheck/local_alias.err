@@ -1,0 +1,2 @@
+5:16: type error: pointer to local storage escapes function: s
+local_alias.sbpl:3:13: note: local storage declared here

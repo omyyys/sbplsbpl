@@ -5,6 +5,7 @@ struct TypeNode in
     kind int64
     rest int64
     depth int64
+    origin int64
 end
 
 declare nodes TypeNode LIMIT 3 * 1 +
@@ -16,16 +17,55 @@ func pop_type int64 : int64 in nodes swap + TypeNode.rest ?? end
 
 func type_depth int64 : int64 in nodes swap + TypeNode.depth ?? end
 
-func push_type int64 int64 : int64 in
-    let stack kind
+func origin int64 : int64 in nodes swap + TypeNode.origin ?? end
+
+func push_value int64 int64 int64 : int64 in
+    let stack kind source
     if node_count ?? LIMIT 3 * >= then "type stack capacity exceeded" eputs 1 exit end
 
     node_count dup ?? 1 + !!
     nodes node_count ?? + let node
     node TypeNode.kind kind !!
+    node TypeNode.origin source !!
     node TypeNode.rest stack !!
     node TypeNode.depth stack type_depth 1 + !!
     node_count ??
+end
+
+func push_type int64 int64 : int64 in 0 push_value end
+
+; A positive origin names local storage. A negative origin can also be nonlocal.
+func merge_origin int64 int64 : int64 in
+    let a b
+    if a b = a 0 > b 0 > && || then a return end
+    if a then a else b end absi64 negi64
+end
+
+func join_stack int64 int64 : int64 in
+    let stack other
+    if stack type_depth other type_depth != then stack return end
+
+    stack let a
+    other let b
+    0 let depth
+    while a b != do
+        if a origin b origin merge_origin a origin != then a type_depth let depth end
+        a pop_type let a
+        b pop_type let b
+    end
+    if depth 0 = then stack return end
+
+    ; Copy only the prefix through the deepest changed origin.
+    stack let result
+    0 let previous
+    while stack type_depth depth >= do
+        stack pop_type stack top_type stack origin other origin merge_origin push_value let copy
+        if previous then nodes previous + TypeNode.rest copy !! else copy let result end
+        copy let previous
+        stack pop_type let stack
+        other pop_type let other
+    end
+    result
 end
 
 func drop_types int64 int64 : int64 in
@@ -60,14 +100,14 @@ func stack_types int64 char int64 : int64 in
 
     while p args > do
         p 1 - let p
-        p stack top_type !!
+        p stack !!
         stack pop_type let stack
     end
 
     sp op stack_op let sp
 
     while p sp < do
-        stack p ?? push_type let stack
+        stack p ?? top_type p ?? origin push_value let stack
         p 1 + let p
     end
 
@@ -78,9 +118,18 @@ end
 struct Binding in
     name ptr@Instruction
     previous int64
+    previous_slot int64
     slot int64
     kind int64
     local int64
+    conditional bool
+    origin int64
+end
+
+func latest_slot ptr@Binding int64 : int64 in
+    let bindings head
+    bindings head + let entry
+    if entry Binding.slot ?? head = then head else entry Binding.previous_slot ?? end
 end
 
 func lookup ptr@Binding int64 ptr@Instruction : int64 in

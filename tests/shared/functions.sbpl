@@ -38,3 +38,38 @@ func show : in
 end
 
 show
+
+func fallback int64 : int64 in
+    let n
+    if n 0 = then
+        1 return
+    elif n 1 = then
+        5 let x
+    else
+        0 drop
+    end
+    x
+end
+
+1 fallback print
+2 fallback print
+
+func nested int64 : in
+    let flag
+    "a" let p
+    if 1 then
+        if flag then
+            7 let x
+            var c char
+            c 'b' !!
+            c let p
+        else
+            0 drop
+        end
+        x print
+    end
+    p ?? int64 print
+end
+
+0 nested
+1 nested

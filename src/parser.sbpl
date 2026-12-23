@@ -125,8 +125,9 @@ func stack_op ptr@int64 char : ptr@int64 in
     elif op OP_OVER = then
         sp sp 2 - ?? !!
         sp 1 + return
+    end
 
-    elif op OP_SWAP = then
+    if op OP_SWAP = then
         sp 2 - ?? let a
         sp 2 - sp 1 - ?? !!
         sp 1 - a !!

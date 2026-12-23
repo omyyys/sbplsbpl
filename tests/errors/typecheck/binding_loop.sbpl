@@ -1,0 +1,4 @@
+1 let x
+while x do
+    2.0 let x
+end

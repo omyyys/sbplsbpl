@@ -1,5 +1,5 @@
-func bad : ptr@int64 in
+func address : int64 in
     var x int64
-    x
+    x int64
 end
-bad ?? print
+address ptr@int64 ?? print

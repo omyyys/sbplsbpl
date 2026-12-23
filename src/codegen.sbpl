@@ -394,7 +394,7 @@ func emit_branch_bindings ptr@Binding int64 int64 : in
                 bindings head store_slot
             end
         end
-        entry Binding.previous ?? let head
+        entry Binding.previous_slot ?? let head
     end
 end
 

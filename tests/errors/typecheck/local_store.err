@@ -1,0 +1,2 @@
+6:7: type error: pointer to local storage escapes function: x
+local_store.sbpl:3:9: note: local storage declared here

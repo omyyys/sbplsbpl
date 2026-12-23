@@ -16,3 +16,15 @@ func caller : in
     cell ?? print
 end
 caller
+
+func local_store int64 : in
+    var a ptr@int64
+    var b ptr@int64
+    var cell int64
+    cell 12 !!
+    if then a else b end
+    dup cell !!
+    ?? ?? print
+end
+
+0 local_store

@@ -28,3 +28,15 @@ end
 
 total print
 n print
+
+if 0 then
+    1.5 let total
+else
+    'a' let total
+    2.5 let total
+end
+total 2.0 * int64 print
+
+if 0 then 1 let temporary else 0 drop end
+9 let temporary
+temporary print

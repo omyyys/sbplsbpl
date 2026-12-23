@@ -1,7 +1,5 @@
 include "parser.sbpl"
 
-var unsafe_mode bool
-
 ; Branches share immutable stack tails. A reach rebuilds at most three entries.
 struct TypeNode in
     kind int64
@@ -30,75 +28,13 @@ func push_type int64 int64 : int64 in
     node_count ??
 end
 
-func same_types? int64 int64 : bool in
-    let a b
-
-    if a type_depth b type_depth != then false return end
-
-    while a b != do
-        if a top_type b top_type != then false return end
-
-        a pop_type let a
-        b pop_type let b
-    end
-
-    true
-end
-
-func print_type int64 : in
-    let kind
-
-    while kind pointer_type? do
-        "ptr@" eprints
-        kind pointee let kind
-    end
-
-    if kind struct_type? then kind layout_for Layout.name ??
-    elif kind TYPE_FLOAT64 = then "float64"
-    elif kind TYPE_CHAR = then "char"
-    elif kind TYPE_ANY = then "any"
-    else "int64" end eprints
-end
-
-func print_constructor int64 : in
-    let kind
-    0 let brackets
-
-    while kind pointer_type? do
-        "TPtr " eprints
-        kind pointee let kind
-
-        if kind pointer_type? kind struct_type? || then
-            "(" eprints
-            brackets 1 + let brackets
-        end
-    end
-
-    if kind struct_type? then
-        "TStruct \"" eprints kind layout_for Layout.name ?? eprints "\""
-    elif kind TYPE_FLOAT64 = then "TFloat64"
-    elif kind TYPE_CHAR = then "TChar"
-    elif kind TYPE_ANY = then "TAny"
-    else "TInt64" end eprints
-
-    while brackets do
-        ")" eprints
-        brackets 1 - let brackets
-    end
-end
-
-func print_types int64 : in
-    let stack
-    "[" eprints
-
-    while stack do
-        stack top_type print_type
+func drop_types int64 int64 : int64 in
+    let stack n
+    while n do
         stack pop_type let stack
-
-        if stack then ", " eprints end
+        n 1 - let n
     end
-
-    "]" eputs
+    stack
 end
 
 func type_error ptr@Instruction string : in
@@ -106,103 +42,14 @@ func type_error ptr@Instruction string : in
     ins Instruction.pos "type error" diagnostic message eputs 1 exit
 end
 
-func require_inputs ptr@Instruction int64 int64 : int64 in
-    let ins stack needed
-    if ins Instruction.op ?? OP_SYSCALL = then ins Instruction.value ?? else 0 end let any_count
-    declare expected int64 MAX_SYSCALL_ARGS 1 +
-    declare actual int64 MAX_SYSCALL_ARGS 1 +
-    true let matches
-    0 let i
-
-    while i needed < do
-        expected i + if i any_count < then TYPE_ANY else TYPE_INT64 end !!
-        actual i + stack top_type !!
-        if expected i + ?? stack top_type compatible? ! then false let matches end
-        stack pop_type let stack
-        i 1 + let i
-    end
-
-    if matches ! unsafe_mode ?? ! && then
-        ins Instruction.pos "type error" diagnostic
-        "type mismatch: expected " eprints expected needed print_signature
-        " but got " eprints actual needed print_signature "" eputs 1 exit
-    end
-
-    stack
-end
-
 func comparison? char : bool in
     let op
     "=<>" op strcontains? op OP_NE = || op OP_LE = || op OP_GE = ||
 end
 
-func compatible? int64 int64 : bool in
-    let a b
-
-    while a pointer_type? b pointer_type? && do
-        a pointee let a
-        b pointee let b
-    end
-
-    a b = a TYPE_ANY = || b TYPE_ANY = ||
-end
-
-func pointer_offset ptr@Instruction int64 char : int64 in
-    let ins kind op
-    if kind pointee struct_type? then
-        ins Instruction.steps if op REVERSE_OFFSET_PTR = then 4 else 3 end char !!
-    end
-    kind pointee type_size let stride
-    if ins Instruction.op ?? '-' = then 0 stride - let stride end
-
-    ins Instruction.op op !!
-    ins Instruction.value stride !!
-    kind
-end
-
-func binary_type ptr@Instruction int64 int64 : int64 in
-    let ins a b
-    ins Instruction.op ?? let op
-
-    if a TYPE_FLOAT64 = b TYPE_FLOAT64 = || then
-        if a b = then
-            ins Instruction.op FLOAT_BINARY !!
-            ins Instruction.value op int64 !!
-            if op comparison? then TYPE_INT64 else TYPE_FLOAT64 end return
-        end
-
-    elif op comparison? then
-        if a pointer_type? b pointer_type? && then
-            if a b != a TYPE_ANY pointer_to != && b TYPE_ANY pointer_to != && unsafe_mode ?? ! && then
-                ins "pointer comparison requires same ptr@T types" type_error
-            end
-            TYPE_INT64 return
-        end
-
-        if a pointer_type? b pointer_type? || ! then TYPE_INT64 return end
-
-    elif a TYPE_INT64 = b TYPE_INT64 = && then
-        TYPE_INT64 return
-
-    elif op '+' = op '-' = || then
-        if a pointer_type? b pointer_type? || ! then TYPE_CHAR return end
-
-        if a pointer_type? b TYPE_INT64 = && then ins a OFFSET_PTR pointer_offset return end
-
-        if a TYPE_INT64 = b pointer_type? && then ins b REVERSE_OFFSET_PTR pointer_offset return end
-
-        if a pointer_type? b pointer_type? && op '-' = && then TYPE_INT64 return end
-    end
-
-    if unsafe_mode ?? then TYPE_INT64 return end
-
-    ins Instruction.pos "type error" diagnostic
-
-    if op comparison? then "comparison" else "arithmetic" end eprints
-    " operator " eprints ins write_name
-    " type mismatch, got " eprints a print_constructor " and " eprints b print_constructor "" eputs
-    1 exit
-    0
+func overloaded? char : bool in
+    let op
+    "+-*/" op strcontains? op comparison? ||
 end
 
 func stack_types int64 char int64 : int64 in
@@ -227,114 +74,52 @@ func stack_types int64 char int64 : int64 in
     stack
 end
 
-func find_function ptr@Instruction : int64 in
-    let ins
-    function_count ?? let index
+; A new binding uses its name instruction index as its slot. Zero ends the scope chain.
+struct Binding in
+    name ptr@Instruction
+    previous int64
+    slot int64
+    kind int64
+    local int64
+end
 
-    while index do
-        if functions index + Function.declaration ?? ins same_word? then index return end
+func lookup ptr@Binding int64 ptr@Instruction : int64 in
+    let bindings head word
 
-        index 1 - let index
+    while head do
+        bindings head + let entry
+
+        if entry Binding.name ?? word same_word? then head return end
+
+        entry Binding.previous ?? let head
     end
 
     0
 end
 
-func print_signature ptr@int64 int64 : in
-    let types n
-    "[" eprints
-    0 let i
+var global_names int64
 
-    while i n < do
-        if i then ", " eprints end
-
-        types i + ?? print_type
-        i 1 + let i
-    end
-
-    "]" eprints
+; Lowering rewrites instructions in place. Each check keeps the original
+; stack and one operand (type, arity, function index or stack at a join).
+struct TypeCheck in
+    ins ptr@Instruction
+    op char
+    stack int64
+    detail int64
 end
 
-declare actual_args int64 LIMIT
+declare checks TypeCheck LIMIT
+var next_check ptr@TypeCheck
 
-func check_call ptr@Instruction int64 : int64 in
-    let ins stack
-    ins find_function let index
+func record_types ptr@Instruction char int64 int64 : in
+    let ins op stack detail
+    next_check ?? let check
+    if check NULL = then return end
+    if check checks LIMIT + >= then "type check capacity exceeded" eputs 1 exit end
 
-    if index 0 = then ins "type error" "undefined symbol or function: " identifier_error end
-
-    functions index + let fn
-    fn Function.arity ?? let n
-    fn Function.inputs ?? let inputs
-
-    if stack type_depth n < unsafe_mode ?? ! && then
-        ins Instruction.pos "type error" diagnostic
-        "function " eprints ins write_name
-        " requires " eprints n eprint_int
-        " arguments but stack only has " eprints stack type_depth eprint_int
-        "" eputs 1 exit
-    end
-
-    n let i
-    true let matches
-
-    while i do
-        i 1 - let i
-        actual_args i + stack top_type !!
-
-        if inputs i + ?? stack top_type compatible? ! then false let matches end
-
-        stack pop_type let stack
-    end
-
-    if matches ! unsafe_mode ?? ! && then
-        ins Instruction.pos "type error" diagnostic
-        "function " eprints ins write_name
-        " expects arguments " eprints inputs n print_signature
-        " but got " eprints actual_args n print_signature
-        "" eputs 1 exit
-    end
-
-    ins Instruction.op OP_CALL !!
-    ins Instruction.value index !!
-    fn Function.results ?? let i
-
-    while i do
-        i 1 - let i
-        stack fn Function.outputs ?? i + ?? push_type let stack
-    end
-
-    stack
-end
-
-func check_output ptr@Function ptr@Instruction int64 : in
-    let fn ins stack
-    if unsafe_mode ?? then return end
-    fn Function.results ?? let n
-    fn Function.outputs ?? let outputs
-    stack let rest
-    true let matches
-    0 let i
-
-    while i n < do
-        if rest top_type outputs i + ?? != then false let matches end
-
-        rest pop_type let rest
-        i 1 + let i
-    end
-
-    if matches rest 0 = && then return end
-
-    if ins fn Function.declaration ?? = then
-        ins Instruction.pos "type error" diagnostic
-        "function " eprints ins write_name " has incorrect output types" eputs
-
-    else
-        ins Instruction.pos "type error" diagnostic
-        "return has incorrect stack types" eputs
-    end
-
-    "  expected: " eprints outputs n print_signature "" eputs
-    "  actual:   " eprints stack print_types
-    1 exit
+    check TypeCheck.ins ins !!
+    check TypeCheck.op op !!
+    check TypeCheck.stack stack !!
+    check TypeCheck.detail detail !!
+    next_check check 1 + !!
 end

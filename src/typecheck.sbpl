@@ -1,9 +1,105 @@
 include "types.sbpl"
 
-func underflow ptr@Instruction int64 int64 : in
-    let ins needed depth
+func same_types? int64 int64 : bool in
+    let a b
+
+    if a type_depth b type_depth != then false return end
+
+    while a b != do
+        if a top_type b top_type != then false return end
+
+        a pop_type let a
+        b pop_type let b
+    end
+
+    true
+end
+
+func print_type int64 : in
+    let kind
+
+    while kind pointer_type? do
+        "ptr@" eprints
+        kind pointee let kind
+    end
+
+    if kind struct_type? then kind layout_for Layout.name ??
+    elif kind TYPE_FLOAT64 = then "float64"
+    elif kind TYPE_CHAR = then "char"
+    elif kind TYPE_ANY = then "any"
+    else "int64" end eprints
+end
+
+func print_constructor int64 : in
+    let kind
+    0 let brackets
+
+    while kind pointer_type? do
+        "TPtr " eprints
+        kind pointee let kind
+
+        if kind pointer_type? kind struct_type? || then
+            "(" eprints
+            brackets 1 + let brackets
+        end
+    end
+
+    if kind struct_type? then
+        "TStruct \"" eprints kind layout_for Layout.name ?? eprints "\""
+    elif kind TYPE_FLOAT64 = then "TFloat64"
+    elif kind TYPE_CHAR = then "TChar"
+    elif kind TYPE_ANY = then "TAny"
+    else "TInt64" end eprints
+
+    while brackets do
+        ")" eprints
+        brackets 1 - let brackets
+    end
+end
+
+func print_types int64 : in
+    let stack
+    "[" eprints
+
+    while stack do
+        stack top_type print_type
+        stack pop_type let stack
+
+        if stack then ", " eprints end
+    end
+
+    "]" eputs
+end
+
+func compatible? int64 int64 : bool in
+    let a b
+
+    while a pointer_type? b pointer_type? && do
+        a pointee let a
+        b pointee let b
+    end
+
+    a b = a TYPE_ANY = || b TYPE_ANY = ||
+end
+
+func print_signature ptr@int64 int64 : in
+    let types n
+    "[" eprints
+    0 let i
+
+    while i n < do
+        if i then ", " eprints end
+
+        types i + ?? print_type
+        i 1 + let i
+    end
+
+    "]" eprints
+end
+
+func underflow ptr@Instruction char int64 int64 : in
+    let ins op needed depth
     ins Instruction.pos "type error" diagnostic
-    ins Instruction.op ?? let op
 
     if op OP_LET = then
         "let binding requires " eprints needed eprint_int
@@ -32,503 +128,193 @@ func underflow ptr@Instruction int64 int64 : in
     1 exit
 end
 
-; A new binding uses its name instruction index as its slot. Zero ends the scope chain.
-struct Binding in
-    name ptr@Instruction
-    previous int64
-    slot int64
-    kind int64
-    local int64
-end
-
-func lookup ptr@Binding int64 ptr@Instruction : int64 in
-    let bindings head word
-
-    while head do
-        bindings head + let entry
-
-        if entry Binding.name ?? word same_word? then head return end
-
-        entry Binding.previous ?? let head
-    end
-
-    0
-end
-
-var global_names int64
-
-func field_owner ptr@Instruction : int64 in
-    let ins
-    ins Instruction.word ?? let word
+func require_inputs ptr@Instruction int64 int64 : in
+    let ins stack needed
+    if ins Instruction.op ?? OP_SYSCALL = then ins Instruction.value ?? else 0 end let any_count
+    declare expected int64 MAX_SYSCALL_ARGS 1 +
+    declare actual int64 MAX_SYSCALL_ARGS 1 +
+    true let matches
     0 let i
 
-    while i ins Instruction.length ?? < do
-        if word i + ?? '.' = then word i find_struct return end
+    while i needed < do
+        expected i + if i any_count < then TYPE_ANY else TYPE_INT64 end !!
+        actual i + stack top_type !!
+        if expected i + ?? stack top_type compatible? ! then false let matches end
+        stack pop_type let stack
         i 1 + let i
     end
-    0
+
+    if matches ! then
+        ins Instruction.pos "type error" diagnostic
+        "type mismatch: expected " eprints expected needed print_signature
+        " but got " eprints actual needed print_signature "" eputs 1 exit
+    end
 end
 
-func check_field ptr@Instruction int64 int64 : int64 in
-    let ins stack owner
-    owner layout_for let layout
-    layout Layout.name ?? strlen 1 + let prefix
-    layout ins Instruction.word ?? prefix + ins Instruction.length ?? prefix - find_field let field
+func check_output ptr@Function ptr@Instruction int64 : in
+    let fn ins stack
+    fn Function.results ?? let n
+    fn Function.outputs ?? let outputs
+    stack let rest
+    true let matches
+    0 let i
 
-    if field NULL = then ins "type error" "unknown field: " identifier_error end
-    if stack top_type owner pointer_to != unsafe_mode ?? ! && then
-        ins Instruction.pos "type error" diagnostic
-        ins write_name " requires ptr@" eprints layout Layout.name ?? eputs 1 exit
+    while i n < do
+        if rest top_type outputs i + ?? != then false let matches end
+
+        rest pop_type let rest
+        i 1 + let i
     end
 
-    ins Instruction.op OP_FIELD !!
-    ins Instruction.steps 4 char !!
-    ins Instruction.value field Field.offset ?? !!
-    stack pop_type field Field.kind ?? pointer_to push_type
+    if matches rest 0 = && then return end
+
+    if ins fn Function.declaration ?? = then
+        ins Instruction.pos "type error" diagnostic
+        "function " eprints ins write_name " has incorrect output types" eputs
+
+    else
+        ins Instruction.pos "type error" diagnostic
+        "return has incorrect stack types" eputs
+    end
+
+    "  expected: " eprints outputs n print_signature "" eputs
+    "  actual:   " eprints stack print_types
+    1 exit
 end
 
-func whole_struct_error ptr@Instruction string int64 : in
-    let ins message kind
-    ins Instruction.pos "type error" diagnostic message eprints kind layout_for Layout.name ?? eputs 1 exit
+declare actual_args int64 LIMIT
+
+func check_call ptr@Function ptr@Instruction int64 : in
+    let fn ins stack
+    fn Function.arity ?? let n
+    fn Function.inputs ?? let inputs
+
+    if stack type_depth n < then
+        ins Instruction.pos "type error" diagnostic
+        "function " eprints ins write_name
+        " requires " eprints n eprint_int
+        " arguments but stack only has " eprints stack type_depth eprint_int
+        "" eputs 1 exit
+    end
+
+    n let i
+    true let matches
+
+    while i do
+        i 1 - let i
+        actual_args i + stack top_type !!
+
+        if inputs i + ?? stack top_type compatible? ! then false let matches end
+
+        stack pop_type let stack
+    end
+
+    if matches ! then
+        ins Instruction.pos "type error" diagnostic
+        "function " eprints ins write_name
+        " expects arguments " eprints inputs n print_signature
+        " but got " eprints actual_args n print_signature
+        "" eputs 1 exit
+    end
 end
 
-func check_instruction ptr@Instruction int64 ptr@Binding int64 : int64 in
-    let ins stack bindings head
-    ins Instruction.op ?? let op
-    stack type_depth let depth
+func check_binary ptr@Instruction char int64 int64 : in
+    let ins op stack result
+    if stack type_depth 2 < then ins op 2 stack type_depth underflow end
 
-    if op IDENT = then
-        ins field_owner let owner
-        if owner then ins stack owner check_field return end
+    stack pop_type top_type let a
+    stack top_type let b
+    if op comparison? a pointer_type? && b pointer_type? && then
+        if a b != a TYPE_ANY pointer_to != && b TYPE_ANY pointer_to != && then
+            ins "pointer comparison requires same ptr@T types" type_error
+        end
+    end
 
-        bindings head ins lookup let slot
+    if result then return end
+    ins Instruction.pos "type error" diagnostic
 
-        if slot 0 = then bindings global_names ?? ins lookup let slot end
+    if op comparison? then "comparison" else "arithmetic" end eprints
+    " operator " eprints ins write_name
+    " type mismatch, got " eprints a print_constructor " and " eprints b print_constructor "" eputs
+    1 exit
+end
 
-        if slot 0 = then ins stack check_call return end
+func check_join ptr@Instruction char int64 int64 : in
+    let opening op stack before
+    if before stack same_types? then return end
 
-        bindings slot + let entry
-        ins Instruction.value entry Binding.slot ?? !!
-        stack entry Binding.kind ?? push_type return
+    opening Instruction.pos "type error" diagnostic
+    if op OP_ELSE = then
+        "if/else branches have different stack effects" eputs
+        "  then: " eprints before print_types
+        "  else: " eprints stack print_types
+    else
+        if op OP_IF = then "if without else must not change stack"
+        elif op OP_DO = then "while condition changes stack after consuming flag"
+        else "while loop body changes stack" end eputs
+        "  before: " eprints before print_types
+        "  after:  " eprints stack print_types
+    end
+    1 exit
+end
 
-    elif op PUSH_INT = op OP_ARGC = || then
-        stack TYPE_INT64 push_type return
+func validate_instruction ptr@TypeCheck : in
+    let check
+    check TypeCheck.ins ?? let ins
+    check TypeCheck.op ?? let op
+    check TypeCheck.stack ?? let stack
+    check TypeCheck.detail ?? let detail
 
-    elif op PUSH_FLOAT = then
-        ins Instruction.op PUSH_INT !!
-        stack TYPE_FLOAT64 push_type return
+    if op OP_CALL = then functions detail + ins stack check_call
+    elif op OP_RETURN = then functions detail + ins stack check_output
+    elif op OP_IF = op OP_ELSE = || op OP_DO = || op OP_LOOP = || then
+        ins op stack detail check_join
 
-    elif op OP_ARGV = op OP_ENVP = || then
-        stack TYPE_CHAR pointer_to pointer_to push_type return
-
-    elif op PUSH_CHAR = then
-        stack TYPE_CHAR push_type return
-
-    elif op PUSH_STRING = then
-        stack TYPE_CHAR pointer_to push_type return
-
-    elif op CAST_INT = then
-        if depth 0 = unsafe_mode ?? ! && then ins "int64 cast requires value on stack" type_error end
-        ins Instruction.op if stack top_type TYPE_FLOAT64 = then FLOAT_TO_INT else OP_NOP end !!
-
-        stack pop_type TYPE_INT64 push_type return
-
-    elif op CAST_FLOAT = then
-        if stack top_type TYPE_FLOAT64 = then
-            ins Instruction.op OP_NOP !!
-            stack return
+    elif op OP_FIELD = then
+        if stack top_type detail pointer_to != then
+            ins Instruction.pos "type error" diagnostic
+            ins write_name " requires ptr@" eprints detail layout_for Layout.name ?? eputs 1 exit
         end
 
-        if stack top_type TYPE_INT64 != unsafe_mode ?? ! && then ins "float64 cast requires int64 on stack" type_error end
-        stack pop_type TYPE_FLOAT64 push_type return
+    elif op OP_WRITE = then
+        if detail pointee stack top_type != then
+            ins Instruction.pos "type error" diagnostic
+            "store type mismatch: expected " eprints detail print_type
+            " but value is " eprints stack top_type print_type "" eputs 1 exit
+        end
+
+    elif op CAST_INT = then
+        if stack 0 = then ins "int64 cast requires value on stack" type_error end
+
+    elif op CAST_FLOAT = then
+        if stack top_type TYPE_FLOAT64 != stack top_type TYPE_INT64 != && then
+            ins "float64 cast requires int64 on stack" type_error
+        end
 
     elif op CAST_CHAR = then
-        if stack top_type TYPE_INT64 != stack top_type TYPE_CHAR != && unsafe_mode ?? ! && then
+        if stack top_type TYPE_INT64 != stack top_type TYPE_CHAR != && then
             ins "char cast requires int64 on stack" type_error
         end
 
-        stack pop_type TYPE_CHAR push_type return
-
     elif op CAST_PTR = then
-        if depth 0 = unsafe_mode ?? ! && then
+        if stack 0 = then
             ins Instruction.pos "type error" diagnostic
             ins write_name " pointer cast requires value on stack" eputs 1 exit
         end
 
-        ins Instruction.op OP_NOP !!
-        stack pop_type ins Instruction.value ?? push_type return
+    elif op overloaded? then
+        ins op stack detail check_binary
 
-    elif op OP_READ = then
-        if stack top_type pointer_type? ! then ins "?? requires ptr@T on stack" type_error end
-
-        stack top_type pointee let kind
-        if kind struct_type? then ins "cannot load whole struct " kind whole_struct_error end
-        if kind TYPE_ANY = then ins "cannot dereference ptr@any (cast to a concrete ptr@T first)" type_error end
-
-        ins Instruction.value kind type_size !!
-        stack pop_type kind push_type return
-
-    elif op OP_WRITE = then
-        stack pop_type let rest
-        rest top_type let target
-
-        if target pointer_type? ! then ins "!! requires (value, ptr@value_type) on stack" type_error end
-        if target pointee struct_type? then ins "cannot store whole struct " target pointee whole_struct_error end
-        if target pointee TYPE_ANY = then ins "cannot store through ptr@any (cast ptr to ptr@T first)" type_error end
-
-        if target pointee stack top_type != unsafe_mode ?? ! && then
-            ins Instruction.pos "type error" diagnostic
-            "store type mismatch: expected " eprints target print_type
-            " but value is " eprints stack top_type print_type "" eputs 1 exit
-        end
-
-        ins Instruction.value target pointee type_size !!
-        rest pop_type return
-    end
-
-    op stack_inputs let inputs
-
-    if inputs then
-        if depth inputs < unsafe_mode ?? ! && then ins inputs depth underflow end
-
-        stack op inputs stack_types return
-    end
-
-    if op OP_SYSCALL = then ins Instruction.value ?? 1 +
-    elif op PRINT_INT = op '!' = || op '~' = || then 1
-    else 2 end let needed
-
-    if depth needed < unsafe_mode ?? ! && then ins needed depth underflow end
-
-    if "+-*/" op strcontains? op comparison? || then
-        stack top_type let right
-        stack pop_type let rest
-        ins rest top_type right binary_type let result
-        rest pop_type result push_type return
-    end
-
-    ins stack needed require_inputs let rest
-
-    if op PRINT_INT = then rest return end
-
-    rest TYPE_INT64 push_type
-end
-
-func bind_name ptr@Binding int64 ptr@Instruction int64 int64 ptr@Function : int64 in
-    let bindings head name index kind fn
-    bindings head name lookup let previous
-    index let slot
-
-    if previous then bindings previous + Binding.slot ?? let slot end
-
-    bindings index + let entry
-
-    if previous 0 = fn functions != && then
-        fn Function.locals dup ?? 1 + !!
-        entry Binding.local fn Function.locals ?? !!
-    end
-
-    entry Binding.name name !!
-    entry Binding.previous head !!
-    entry Binding.slot slot !!
-    entry Binding.kind kind !!
-    index
-end
-
-define MAX_OBJECT_SIZE 1073741824
-
-func count_error ptr@Instruction string : in
-    let ins message
-    ins Instruction.pos "type error" diagnostic
-    "invalid declare object_count expression: " eprints message eputs 1 exit
-end
-
-func declare_count ptr@Instruction : int64 in
-    let ins
-    ins 2 + let start
-    ins ins Instruction.value ?? + let last
-    start let expr
-
-    while expr last <= do
-        expr Instruction.op ?? let op
-        if op IDENT = then expr "type error" "declare object_count referencing identifier is not implemented: " identifier_error end
-        if op PUSH_FLOAT = then expr "declare object_count cannot use float literals" type_error end
-        if op PUSH_CHAR = then expr "declare object_count cannot use char literals" type_error end
-        if op PUSH_STRING = then expr "declare object_count cannot use string literals" type_error end
-
-        expr 1 + let expr
-    end
-
-    ; Use the consumed count instructions as the evaluation stack.
-    start let sp
-    start let expr
-    while expr last <= do
-        expr Instruction.op ?? let op
-
-        if op PUSH_INT = then
-            sp Instruction.value expr Instruction.value ?? !!
-            sp 1 + let sp
-        else
-            if sp start 2 + < then ins "stack underflow" count_error end
-            sp 2 - let sp
-            sp Instruction.value ?? let a
-            sp 1 + Instruction.value ?? let b
-
-            if op '+' = then a b +
-            elif op '-' = then a b -
-            elif op '*' = then a b *
-            elif op '/' = then
-                if b 0 = then ins "division by zero" count_error end
-                if a __SBPL_OVERFLOW__ = b -1 = && then ins "signed division overflow" count_error end
-
-                ; Count expressions use floor division, runtime division truncates.
-                a b / let q
-                if a b % 0 != a 0 < b 0 < != && then q 1 - else q end
-            else
-                ins Instruction.pos "type error" diagnostic
-                "invalid declare object_count expression: unknown operator: " eprints expr write_name "" eputs 1 exit
-                0
-            end let result
-
-            sp Instruction.value result !!
-            sp 1 + let sp
-        end
-
-        expr 1 + let expr
-    end
-
-    if sp start 1 + != then ins "incorrect RPN expression" count_error end
-    start Instruction.value ?? let n
-
-    if n 0 <= then
-        ins Instruction.pos "type error" diagnostic
-        "declare object_count must be positive, got " eprints n eprint_int "" eputs 1 exit
-    end
-
-    n
-end
-
-func check_storage ptr@Binding int64 ptr@Instruction int64 ptr@Function : int64 in
-    let bindings head ins index fn
-    ins 1 + let name
-    if bindings head name lookup then
-        ins Instruction.pos "type error" diagnostic
-        "redeclaration of " eprints name write_name "" eputs 1 exit
-    end
-
-    name Instruction.value ?? let kind
-    if ins Instruction.op ?? OP_VAR = then 1 else ins declare_count end let n
-    bindings head name index kind pointer_to fn bind_name let head
-
-    kind type_size let width
-    if kind struct_type? n MAX_LAYOUT_SIZE width / > && then ins "invalid allocation size" type_error end
-    name Instruction.value if n MAX_OBJECT_SIZE width / > then 0 else n width * end !!
-    head
-end
-
-struct Branch in
-    opening ptr@Instruction
-    before int64
-    after int64
-    outer int64
-    then_names int64
-    boundary int64
-end
-
-func check_stack ptr@Branch int64 string : in
-    let branch stack message
-    branch Branch.before ?? let before
-
-    if before stack same_types? ! unsafe_mode ?? ! && then
-        branch Branch.opening ?? Instruction.pos "type error" diagnostic
-        message eputs
-        "  before: " eprints before print_types
-        "  after:  " eprints stack print_types
-        1 exit
+    else
+        if stack type_depth detail < then ins op detail stack type_depth underflow end
+        if op OP_LET != op stack_inputs 0 = && then ins stack detail require_inputs end
     end
 end
 
-define RETURNED -1
-define NO_ELSE -2
-
-func finish_branch ptr@Branch int64 ptr@Binding int64 : int64 int64 in
-    let branch stack bindings head
-    branch Branch.after ?? let after
-    branch Branch.outer ?? let outer
-    branch Branch.opening ?? let opening
-
-    if opening Instruction.op ?? OP_IF = then
-        opening Instruction.value branch Branch.then_names ?? !!
-    end
-
-    if after NO_ELSE = then
-        if stack RETURNED != then branch stack "if without else must not change stack" check_stack end
-
-        outer branch Branch.before ?? return
-
-    elif after RETURNED = then
-        head stack return
-
-    elif stack RETURNED = then
-        branch Branch.then_names ?? after return
-
-    elif after stack same_types? ! unsafe_mode ?? ! && then
-        opening Instruction.pos "type error" diagnostic
-        "if/else branches have different stack effects" eputs
-        "  then: " eprints after print_types
-        "  else: " eprints stack print_types
-        1 exit
-    end
-
-    ; The then branch determines visible names. Both paths write to the same slots.
-    while head outer != do
-        bindings head + let entry
-
-        if entry Binding.slot ?? head = then
-            bindings branch Branch.then_names ?? entry Binding.name ?? lookup let target
-
-            if target then entry Binding.slot bindings target + Binding.slot ?? !! end
-        end
-
-        entry Binding.previous ?? let head
-    end
-
-    branch Branch.then_names ?? stack
-end
-
-func check_body int64 ptr@Instruction ptr@Branch ptr@Binding ptr@Function : int64 in
-    let count code branches bindings fn
-    0 let head
-    0 let stack
-    branches let branch
-    0 let i
-
-    if fn functions != then
-        while i fn Function.arity ?? < do
-            stack fn Function.inputs ?? i + ?? push_type let stack
-            i 1 + let i
-        end
-
-        fn Function.start ?? 1 + let i
-        fn Function.finish ?? let count
-    end
-
-    while i count < do
-        code i + let ins
-        ins Instruction.op ?? let op
-
-        if op OP_ELIF = op OP_ELSE = || then
-            branch Branch.boundary ins Instruction.value ?? !!
-
-            ; An empty else is equivalent to no else.
-            if ins Instruction.value ?? i 1 + != then
-                branch Branch.then_names head !!
-                branch Branch.outer ?? let head
-                branch Branch.after stack !!
-                branch Branch.before ?? let stack
-            end
-        end
-
-        if op OP_FUNC = then
-            functions ins Instruction.value ?? + Function.finish ?? let i
-
-        elif op OP_RETURN = then
-            if fn functions = then ins "return outside of function" type_error end
-
-            fn ins stack check_output
-            RETURNED let stack
-
-        elif op starts_condition? then
-            branch 1 + let branch
-            branch Branch.outer head !!
-            branch Branch.then_names 0 !!
-            branch Branch.opening ins !!
-            branch Branch.before stack !!
-            branch Branch.after NO_ELSE !!
-
-        elif op OP_THEN = op OP_DO = || then
-            if stack 0 = then
-                branch Branch.opening ?? Instruction.pos "type error" diagnostic
-
-                if op OP_DO = then "while" else "if" end eprints
-                " condition produces no value" eputs 1 exit
-            end
-
-            stack pop_type let stack
-            branch Branch.boundary ins Instruction.value ?? !!
-
-            if op OP_DO = then
-                branch stack "while condition changes stack after consuming flag" check_stack
-
-            else
-                branch Branch.before stack !!
-            end
-
-        elif op OP_LOOP = then
-            if stack RETURNED != then branch stack "while loop body changes stack" check_stack end
-
-            branch Branch.before ?? let stack
-            branch Branch.outer ?? let head
-            branch 1 - let branch
-
-        elif op OP_END = then
-            branch stack bindings head finish_branch let head stack
-
-            while branch Branch.opening ?? Instruction.op ?? OP_ELIF = do
-                branch 1 - let branch
-                branch stack bindings head finish_branch let head stack
-            end
-
-            branch 1 - let branch
-
-        elif op OP_LET = then
-            ins Instruction.value ?? let n
-
-            if stack type_depth n < unsafe_mode ?? ! && then ins n stack type_depth underflow end
-
-            i n + let last
-            while n do
-                bindings head ins n + i n + stack top_type fn bind_name let head
-                stack pop_type let stack
-                n 1 - let n
-            end
-            last let i
-
-        elif op OP_VAR = op OP_DECLARE = || then
-            bindings head ins i 1 + fn check_storage let head
-            if fn functions = branch branches = && then ins Instruction.op OP_GLOBAL !! end
-            i ins Instruction.value ?? + let i
-
-        elif op OP_ELSE != then
-            ins stack bindings head check_instruction let stack
-        end
-
-        if stack RETURNED = then
-            if branch branches = then count else branch Branch.boundary ?? end let next
-            i 1 + let i
-            while i next < do
-                code i + Instruction.op OP_NOP !!
-                i 1 + let i
-            end
-            if branch branches = then head return end
-
-        else
-            i 1 + let i
-        end
-    end
-
-    if fn functions != then fn fn Function.declaration ?? stack check_output end
-
-    head
-end
-
-func typecheck int64 ptr@Instruction ptr@Branch ptr@Binding : in
-    let count code branches bindings
-    global_names count code branches bindings functions check_body !!
-    1 let i
-
-    while i function_count ?? <= do
-        count code branches bindings functions i + check_body drop
-        i 1 + let i
+func validate ptr@TypeCheck ptr@TypeCheck : in
+    let check limit
+    while check limit < do
+        check validate_instruction
+        check 1 + let check
     end
 end

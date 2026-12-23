@@ -26,3 +26,39 @@ def test_missing_input(compiler, tmp_path):
     assert result.returncode == 1
     assert result.stdout == b""
     assert result.stderr == b"missing.sbpl: error: cannot open input\n"
+
+
+@pytest.mark.native
+@pytest.mark.parametrize("name", [
+    "float_arithmetic", "function_arguments", "return_types", "let_underflow",
+    "struct_owner", "bad_branch", "bad_loop", "syscall_number",
+])
+def test_unsafe_skips_validation(name, compiler, tmp_path):
+    source = ERRORS / "typecheck" / f"{name}.sbpl"
+    subprocess.run([compiler, "-s", "--unsafe", "--no-asm", "-o", "program", source],
+                   cwd=tmp_path, check=True, timeout=10)
+
+
+@pytest.mark.native
+@pytest.mark.parametrize("name", ["undefined", "opaque_read", "struct_unknown_field", "zero_size"])
+def test_unsafe_requires_lowering(name, compiler, tmp_path):
+    source = ERRORS / "typecheck" / f"{name}.sbpl"
+    result = subprocess.run([compiler, "-s", "--unsafe", "-o", "program", source],
+                            cwd=tmp_path, capture_output=True, timeout=10)
+    assert result.returncode == 1
+    assert result.stderr == str(source).encode() + b":" + source.with_suffix(".err").read_bytes()
+    assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.native
+def test_first_error_before_unresolved_name(compiler, tmp_path):
+    source = tmp_path / "errors.sbpl"
+    source.write_text("1 2.0 + missing\n")
+    for flags, error in [
+        ([], b"1:7: type error: arithmetic operator + type mismatch"),
+        (["--unsafe"], b"1:9: type error: undefined symbol or function: missing"),
+    ]:
+        result = subprocess.run([compiler, "-s", *flags, source.name], cwd=tmp_path,
+                                capture_output=True, timeout=10)
+        assert result.returncode == 1
+        assert result.stderr.startswith(b"errors.sbpl:" + error)

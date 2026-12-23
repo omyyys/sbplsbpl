@@ -6,3 +6,5 @@
 
 .pytest_cache/
 __pycache__/
+
+sbpl_cloc.txt

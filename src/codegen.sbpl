@@ -1,4 +1,4 @@
-include "typecheck.sbpl"
+include "types.sbpl"
 
 var asm_fd int64
 

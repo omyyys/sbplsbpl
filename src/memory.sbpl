@@ -1,5 +1,5 @@
 include "malloc.sbpl"
-include "typecheck.sbpl"
+include "types.sbpl"
 
 define MEMORY_BASE 4294967296
 define PAGE_SIZE 4096

@@ -1,6 +1,7 @@
 define LIMIT 65536
 
 include "stdio.sbpl"
+include "lower.sbpl"
 include "typecheck.sbpl"
 include "interpreter.sbpl"
 include "codegen.sbpl"
@@ -8,9 +9,10 @@ include "codegen.sbpl"
 declare program Instruction LIMIT
 declare branches Branch LIMIT
 declare bindings Binding LIMIT
-; A step can push at most one additional value.
+
 declare stack int64 STEP_LIMIT
 
+var unsafe_mode bool
 var silent bool
 var run_after bool
 var keep_asm bool
@@ -90,13 +92,28 @@ func parse_options : int64 string in
     file first_guest
 end
 
+func validate_pending : in
+    if next_check ?? NULL != then checks next_check ?? validate end
+end
+
+; A fatal lowering error must not hide an earlier validation failure
+func lowering_diagnostic ptr@Instruction : in
+    validate_pending
+    Instruction.pos "type error" diagnostic
+end
+
 var lexer Lexer
 parse_options let file first_guest
 lexer file open_source
 lexer program parse let count
 
-if unsafe_mode ?? ! then file "checking types" log_msg end
-count program branches bindings typecheck
+if unsafe_mode ?? ! then
+    file "checking types" log_msg
+    next_check checks !!
+end
+
+count program branches bindings lower_program
+validate_pending
 
 if interpret_mode ?? then
     file "running in interpreter mode" log_msg

@@ -280,3 +280,13 @@ def test_broken_pipe(compiler, tmp_path):
                                 stderr=subprocess.PIPE, timeout=10)
     assert result.returncode == (-32 & 255)
     assert result.stderr == b""
+
+
+@pytest.mark.native
+@pytest.mark.parametrize("name", ["float", "struct_pointers"])
+def test_validation_preserves_assembly(name, compiler, tmp_path):
+    source = SHARED / f"{name}.sbpl"
+    for output, flags in [("checked", []), ("unsafe", ["--unsafe"])]:
+        subprocess.run([compiler, "-s", *flags, "-o", output, source], cwd=tmp_path,
+                       check=True, timeout=10)
+    assert (tmp_path / "checked.asm").read_bytes() == (tmp_path / "unsafe.asm").read_bytes()

@@ -1,0 +1,531 @@
+include "types.sbpl"
+
+func lowering_error ptr@Instruction string : in
+    swap lowering_diagnostic eputs 1 exit
+end
+
+func unresolved ptr@Instruction string : in
+    let ins message
+    ins lowering_diagnostic message eprints ins write_name "" eputs 1 exit
+end
+
+func pointer_offset ptr@Instruction int64 char : int64 in
+    let ins kind op
+    if kind pointee struct_type? then
+        ins Instruction.steps if op REVERSE_OFFSET_PTR = then 4 else 3 end char !!
+    end
+    kind pointee type_size let stride
+    if ins Instruction.op ?? '-' = then 0 stride - let stride end
+
+    ins Instruction.op op !!
+    ins Instruction.value stride !!
+    kind
+end
+
+func lower_binary ptr@Instruction int64 int64 : int64 in
+    let ins a b
+    ins Instruction.op ?? let op
+
+    if a TYPE_FLOAT64 = b TYPE_FLOAT64 = || then
+        if a b = then
+            ins Instruction.op FLOAT_BINARY !!
+            ins Instruction.value op int64 !!
+            if op comparison? then TYPE_INT64 else TYPE_FLOAT64 end return
+        end
+
+    elif op comparison? then
+        if a pointer_type? b pointer_type? = then TYPE_INT64 return end
+
+    elif a TYPE_INT64 = b TYPE_INT64 = && then
+        TYPE_INT64 return
+
+    elif op '+' = op '-' = || then
+        if a pointer_type? b pointer_type? || ! then TYPE_CHAR return end
+
+        if a pointer_type? b TYPE_INT64 = && then ins a OFFSET_PTR pointer_offset return end
+
+        if a TYPE_INT64 = b pointer_type? && then ins b REVERSE_OFFSET_PTR pointer_offset return end
+
+        if a pointer_type? b pointer_type? && op '-' = && then TYPE_INT64 return end
+    end
+
+    0
+end
+
+func find_function ptr@Instruction : int64 in
+    let ins
+    function_count ?? let index
+
+    while index do
+        if functions index + Function.declaration ?? ins same_word? then index return end
+
+        index 1 - let index
+    end
+
+    0
+end
+
+func lower_call ptr@Instruction int64 : int64 in
+    let ins stack
+    ins find_function let index
+
+    if index 0 = then ins "undefined symbol or function: " unresolved end
+
+    functions index + let fn
+    ins Instruction.op OP_CALL !!
+    ins Instruction.value index !!
+    ins OP_CALL stack index record_types
+
+    stack fn Function.arity ?? drop_types let stack
+    fn Function.results ?? let i
+
+    while i do
+        i 1 - let i
+        stack fn Function.outputs ?? i + ?? push_type let stack
+    end
+
+    stack
+end
+
+func field_owner ptr@Instruction : int64 in
+    let ins
+    ins Instruction.word ?? let word
+    0 let i
+
+    while i ins Instruction.length ?? < do
+        if word i + ?? '.' = then word i find_struct return end
+        i 1 + let i
+    end
+    0
+end
+
+func lower_field ptr@Instruction int64 int64 : int64 in
+    let ins stack owner
+    owner layout_for let layout
+    layout Layout.name ?? strlen 1 + let prefix
+    layout ins Instruction.word ?? prefix + ins Instruction.length ?? prefix - find_field let field
+
+    if field NULL = then ins "unknown field: " unresolved end
+    ins OP_FIELD stack owner record_types
+    ins Instruction.op OP_FIELD !!
+    ins Instruction.steps 4 char !!
+    ins Instruction.value field Field.offset ?? !!
+    stack pop_type field Field.kind ?? pointer_to push_type
+end
+
+func whole_struct_error ptr@Instruction string int64 : in
+    let ins message kind
+    ins lowering_diagnostic message eprints kind layout_for Layout.name ?? eputs 1 exit
+end
+
+func lower_instruction ptr@Instruction int64 ptr@Binding int64 : int64 in
+    let ins stack bindings head
+    ins Instruction.op ?? let op
+
+    if op IDENT = then
+        ins field_owner let owner
+        if owner then ins stack owner lower_field return end
+
+        bindings head ins lookup let slot
+
+        if slot 0 = then bindings global_names ?? ins lookup let slot end
+
+        if slot 0 = then ins stack lower_call return end
+
+        bindings slot + let entry
+        ins Instruction.value entry Binding.slot ?? !!
+        stack entry Binding.kind ?? push_type return
+
+    elif op PUSH_INT = op OP_ARGC = || then
+        stack TYPE_INT64 push_type return
+
+    elif op PUSH_FLOAT = then
+        ins Instruction.op PUSH_INT !!
+        stack TYPE_FLOAT64 push_type return
+
+    elif op OP_ARGV = op OP_ENVP = || then
+        stack TYPE_CHAR pointer_to pointer_to push_type return
+
+    elif op PUSH_CHAR = then
+        stack TYPE_CHAR push_type return
+
+    elif op PUSH_STRING = then
+        stack TYPE_CHAR pointer_to push_type return
+
+    elif op CAST_INT = then
+        ins op stack 0 record_types
+        ins Instruction.op if stack top_type TYPE_FLOAT64 = then FLOAT_TO_INT else OP_NOP end !!
+
+        stack pop_type TYPE_INT64 push_type return
+
+    elif op CAST_FLOAT = then
+        ins op stack 0 record_types
+        if stack top_type TYPE_FLOAT64 = then
+            ins Instruction.op OP_NOP !!
+            stack return
+        end
+
+        stack pop_type TYPE_FLOAT64 push_type return
+
+    elif op CAST_CHAR = then
+        ins op stack 0 record_types
+        stack pop_type TYPE_CHAR push_type return
+
+    elif op CAST_PTR = then
+        ins op stack 0 record_types
+        ins Instruction.op OP_NOP !!
+        stack pop_type ins Instruction.value ?? push_type return
+
+    elif op OP_READ = then
+        if stack top_type pointer_type? ! then ins "?? requires ptr@T on stack" lowering_error end
+
+        stack top_type pointee let kind
+        if kind struct_type? then ins "cannot load whole struct " kind whole_struct_error end
+        if kind TYPE_ANY = then ins "cannot dereference ptr@any (cast to a concrete ptr@T first)" lowering_error end
+
+        ins Instruction.value kind type_size !!
+        stack pop_type kind push_type return
+
+    elif op OP_WRITE = then
+        stack pop_type let rest
+        rest top_type let target
+
+        if target pointer_type? ! then ins "!! requires (value, ptr@value_type) on stack" lowering_error end
+        if target pointee struct_type? then ins "cannot store whole struct " target pointee whole_struct_error end
+        if target pointee TYPE_ANY = then ins "cannot store through ptr@any (cast ptr to ptr@T first)" lowering_error end
+
+        ins op stack target record_types
+        ins Instruction.value target pointee type_size !!
+        rest pop_type return
+    end
+
+    op stack_inputs let inputs
+    if inputs then
+        ins op stack inputs record_types
+        stack op inputs stack_types return
+    end
+
+    if op overloaded? then
+        stack pop_type let rest
+        ins rest top_type stack top_type lower_binary let result
+        ins op stack result record_types
+        ; An unmatched overload keeps the integer operation in unsafe builds.
+        if result 0 = then TYPE_INT64 let result end
+        rest pop_type result push_type return
+    end
+
+    if op OP_SYSCALL = then ins Instruction.value ?? 1 +
+    elif op PRINT_INT = op '!' = || op '~' = || then 1
+    else 2 end let needed
+
+    ins op stack needed record_types
+    stack needed drop_types let rest
+    if op PRINT_INT = then rest return end
+
+    rest TYPE_INT64 push_type
+end
+
+func bind_name ptr@Binding int64 ptr@Instruction int64 int64 ptr@Function : int64 in
+    let bindings head name index kind fn
+    bindings head name lookup let previous
+    index let slot
+
+    if previous then bindings previous + Binding.slot ?? let slot end
+
+    bindings index + let entry
+
+    if previous 0 = fn functions != && then
+        fn Function.locals dup ?? 1 + !!
+        entry Binding.local fn Function.locals ?? !!
+    end
+
+    entry Binding.name name !!
+    entry Binding.previous head !!
+    entry Binding.slot slot !!
+    entry Binding.kind kind !!
+    index
+end
+
+define MAX_OBJECT_SIZE 1073741824
+
+func count_error ptr@Instruction string : in
+    let ins message
+    ins lowering_diagnostic
+    "invalid declare object_count expression: " eprints message eputs 1 exit
+end
+
+func declare_count ptr@Instruction : int64 in
+    let ins
+    ins 2 + let start
+    ins ins Instruction.value ?? + let last
+    start let expr
+
+    while expr last <= do
+        expr Instruction.op ?? let op
+        if op IDENT = then expr "declare object_count referencing identifier is not implemented: " unresolved end
+        if op PUSH_FLOAT = then expr "declare object_count cannot use float literals" lowering_error end
+        if op PUSH_CHAR = then expr "declare object_count cannot use char literals" lowering_error end
+        if op PUSH_STRING = then expr "declare object_count cannot use string literals" lowering_error end
+
+        expr 1 + let expr
+    end
+
+    ; Use the consumed count instructions as the evaluation stack.
+    start let sp
+    start let expr
+    while expr last <= do
+        expr Instruction.op ?? let op
+
+        if op PUSH_INT = then
+            sp Instruction.value expr Instruction.value ?? !!
+            sp 1 + let sp
+        else
+            if sp start 2 + < then ins "stack underflow" count_error end
+            sp 2 - let sp
+            sp Instruction.value ?? let a
+            sp 1 + Instruction.value ?? let b
+
+            if op '+' = then a b +
+            elif op '-' = then a b -
+            elif op '*' = then a b *
+            elif op '/' = then
+                if b 0 = then ins "division by zero" count_error end
+                if a __SBPL_OVERFLOW__ = b -1 = && then ins "signed division overflow" count_error end
+
+                ; Count expressions use floor division, runtime division truncates.
+                a b / let q
+                if a b % 0 != a 0 < b 0 < != && then q 1 - else q end
+            else
+                ins lowering_diagnostic
+                "invalid declare object_count expression: unknown operator: " eprints expr write_name "" eputs 1 exit
+                0
+            end let result
+
+            sp Instruction.value result !!
+            sp 1 + let sp
+        end
+
+        expr 1 + let expr
+    end
+
+    if sp start 1 + != then ins "incorrect RPN expression" count_error end
+    start Instruction.value ?? let n
+
+    if n 0 <= then
+        ins lowering_diagnostic
+        "declare object_count must be positive, got " eprints n eprint_int "" eputs 1 exit
+    end
+
+    n
+end
+
+func lower_storage ptr@Binding int64 ptr@Instruction int64 ptr@Function : int64 in
+    let bindings head ins index fn
+    ins 1 + let name
+    if bindings head name lookup then
+        ins lowering_diagnostic
+        "redeclaration of " eprints name write_name "" eputs 1 exit
+    end
+
+    name Instruction.value ?? let kind
+    if ins Instruction.op ?? OP_VAR = then 1 else ins declare_count end let n
+    bindings head name index kind pointer_to fn bind_name let head
+
+    kind type_size let width
+    if kind struct_type? n MAX_LAYOUT_SIZE width / > && then ins "invalid allocation size" lowering_error end
+    name Instruction.value if n MAX_OBJECT_SIZE width / > then 0 else n width * end !!
+    head
+end
+
+struct Branch in
+    opening ptr@Instruction
+    before int64
+    after int64
+    outer int64
+    then_names int64
+    boundary int64
+end
+
+define RETURNED -1
+define NO_ELSE -2
+
+func finish_branch ptr@Branch int64 ptr@Binding int64 : int64 int64 in
+    let branch stack bindings head
+    branch Branch.after ?? let after
+    branch Branch.outer ?? let outer
+    branch Branch.opening ?? let opening
+
+    if opening Instruction.op ?? OP_IF = then
+        opening Instruction.value branch Branch.then_names ?? !!
+    end
+
+    if after NO_ELSE = then
+        if stack RETURNED != then opening OP_IF stack branch Branch.before ?? record_types end
+
+        outer branch Branch.before ?? return
+
+    elif after RETURNED = then
+        head stack return
+
+    elif stack RETURNED = then
+        branch Branch.then_names ?? after return
+    end
+
+    opening OP_ELSE stack after record_types
+
+    ; The then branch determines visible names. Both paths write to the same slots.
+    while head outer != do
+        bindings head + let entry
+
+        if entry Binding.slot ?? head = then
+            bindings branch Branch.then_names ?? entry Binding.name ?? lookup let target
+
+            if target then entry Binding.slot bindings target + Binding.slot ?? !! end
+        end
+
+        entry Binding.previous ?? let head
+    end
+
+    branch Branch.then_names ?? stack
+end
+
+func lower_body int64 ptr@Instruction ptr@Branch ptr@Binding int64 : int64 in
+    let count code branches bindings fn_index
+    functions fn_index + let fn
+    0 let head
+    0 let stack
+    branches let branch
+    0 let i
+
+    if fn_index then
+        while i fn Function.arity ?? < do
+            stack fn Function.inputs ?? i + ?? push_type let stack
+            i 1 + let i
+        end
+
+        fn Function.start ?? 1 + let i
+        fn Function.finish ?? let count
+    end
+
+    while i count < do
+        code i + let ins
+        ins Instruction.op ?? let op
+
+        if op OP_ELIF = op OP_ELSE = || then
+            branch Branch.boundary ins Instruction.value ?? !!
+
+            ; An empty else is equivalent to no else.
+            if ins Instruction.value ?? i 1 + != then
+                branch Branch.then_names head !!
+                branch Branch.outer ?? let head
+                branch Branch.after stack !!
+                branch Branch.before ?? let stack
+            end
+        end
+
+        if op OP_FUNC = then
+            functions ins Instruction.value ?? + Function.finish ?? let i
+
+        elif op OP_RETURN = then
+            if fn_index 0 = then ins "return outside of function" lowering_error end
+
+            ins OP_RETURN stack fn_index record_types
+            RETURNED let stack
+
+        elif op starts_condition? then
+            branch 1 + let branch
+            branch Branch.outer head !!
+            branch Branch.then_names 0 !!
+            branch Branch.opening ins !!
+            branch Branch.before stack !!
+            branch Branch.after NO_ELSE !!
+
+        elif op OP_THEN = op OP_DO = || then
+            if stack 0 = then
+                branch Branch.opening ?? lowering_diagnostic
+
+                if op OP_DO = then "while" else "if" end eprints
+                " condition produces no value" eputs 1 exit
+            end
+
+            stack pop_type let stack
+            branch Branch.boundary ins Instruction.value ?? !!
+
+            if op OP_DO = then
+                branch Branch.opening ?? OP_DO stack branch Branch.before ?? record_types
+
+            else
+                branch Branch.before stack !!
+            end
+
+        elif op OP_LOOP = then
+            if stack RETURNED != then
+                branch Branch.opening ?? OP_LOOP stack branch Branch.before ?? record_types
+            end
+
+            branch Branch.before ?? let stack
+            branch Branch.outer ?? let head
+            branch 1 - let branch
+
+        elif op OP_END = then
+            branch stack bindings head finish_branch let head stack
+
+            while branch Branch.opening ?? Instruction.op ?? OP_ELIF = do
+                branch 1 - let branch
+                branch stack bindings head finish_branch let head stack
+            end
+
+            branch 1 - let branch
+
+        elif op OP_LET = then
+            ins Instruction.value ?? let n
+            ins op stack n record_types
+
+            i n + let last
+            while n do
+                bindings head ins n + i n + stack top_type fn bind_name let head
+                stack pop_type let stack
+                n 1 - let n
+            end
+            last let i
+
+        elif op OP_VAR = op OP_DECLARE = || then
+            bindings head ins i 1 + fn lower_storage let head
+            if fn_index 0 = branch branches = && then ins Instruction.op OP_GLOBAL !! end
+            i ins Instruction.value ?? + let i
+
+        elif op OP_ELSE != then
+            ins stack bindings head lower_instruction let stack
+        end
+
+        if stack RETURNED = then
+            if branch branches = then count else branch Branch.boundary ?? end let next
+            i 1 + let i
+            while i next < do
+                code i + Instruction.op OP_NOP !!
+                i 1 + let i
+            end
+            if branch branches = then head return end
+
+        else
+            i 1 + let i
+        end
+    end
+
+    if fn_index then
+        fn Function.declaration ?? OP_RETURN stack fn_index record_types
+    end
+
+    head
+end
+
+func lower_program int64 ptr@Instruction ptr@Branch ptr@Binding : in
+    let count code branches bindings
+    global_names count code branches bindings 0 lower_body !!
+    1 let i
+
+    while i function_count ?? <= do
+        count code branches bindings i lower_body drop
+        i 1 + let i
+    end
+end

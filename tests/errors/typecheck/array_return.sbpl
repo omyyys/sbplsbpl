@@ -1,0 +1,4 @@
+func bad : ptr@int64 in
+    [ 1 2 ] drop
+end
+bad ?? print

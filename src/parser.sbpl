@@ -61,6 +61,7 @@ define OP_DO 'B'
 define OP_LOOP 'J'
 define OP_BREAK '1'
 define OP_CONTINUE '2'
+define STORE_ARRAY 'S'
 
 struct Instruction in
     op char
@@ -415,6 +416,11 @@ func loop_jump? char : bool in
     dup OP_BREAK = swap OP_CONTINUE = ||
 end
 
+func statement? char : bool in
+    let op
+    op OP_RETURN = op loop_jump? || op OP_LET = || op OP_VAR = || op OP_DECLARE = ||
+end
+
 func keyword_token char : string in
     let op
     if op OP_IF = then "TokIf"
@@ -434,6 +440,8 @@ func keyword_token char : string in
     elif op OP_VAR = then "TokVar"
     elif op OP_DECLARE = then "TokDeclare"
     elif op ':' = then "TokColon"
+    elif op '[' = then "TokLBracket"
+    elif op ']' = then "TokRBracket"
     else NULL ptr@char end
 end
 
@@ -441,6 +449,33 @@ func unexpected_keyword ptr@Instruction : in
     let ins
     ins Instruction.pos "error" diagnostic
     "unexpected token in expression: " eprints ins Instruction.op ?? keyword_token eputs 1 exit
+end
+
+; A closing bracket becomes storage, its name, the address, the stores and the count
+define ARRAY_EXTRA 4
+
+func expand_array ptr@Instruction ptr@Instruction : in
+    let opening ins
+
+    if token_count ?? ARRAY_EXTRA + LIMIT > then opening "too many tokens" parse_error end
+    token_count dup ?? ARRAY_EXTRA + !!
+
+    0 let i
+    while i ARRAY_EXTRA <= do
+        ins i + opening sizeof@Instruction memcpy
+        i 1 + let i
+    end
+
+    ins Instruction.op ']' !!
+    ins Instruction.value 1 !!
+
+    ins 1 + let name
+    name Instruction.word "array literal" !!
+    name Instruction.length 13 !!
+
+    ins 2 + Instruction.op IDENT !!
+    ins 3 + Instruction.op STORE_ARRAY !!
+    ins 4 + Instruction.op PUSH_INT !!
 end
 
 func link_branch ptr@Instruction int64 int64 bool : int64 in
@@ -460,7 +495,7 @@ func link_branch ptr@Instruction int64 int64 bool : int64 in
                 opening "expected then on the same line" parse_error
             end
 
-            if op OP_RETURN = op loop_jump? || op OP_LET = || op OP_VAR = || op OP_DECLARE = || then
+            if op statement? then
                 ins unexpected_keyword
             end
 
@@ -486,6 +521,7 @@ func link_branch ptr@Instruction int64 int64 bool : int64 in
 
     elif op OP_END = then
         if top 0 < then ins "unexpected end" parse_error end
+        if open_op '[' = then ins "expected ]" parse_error end
 
         if open_op OP_DO = then
             code top + let marker
@@ -498,7 +534,12 @@ func link_branch ptr@Instruction int64 int64 bool : int64 in
 
         code top i close_if return
 
-    elif op OP_IF != op OP_WHILE != && then
+    elif op ']' = then
+        if open_op '[' != then ins "unexpected ]" parse_error end
+        code top + ins expand_array
+        code top + Instruction.value ?? return
+
+    elif op OP_IF != op OP_WHILE != && op '[' != && then
         top return
     end
 
@@ -579,6 +620,7 @@ func parse ptr@Lexer ptr@Instruction : int64 in
     -1 let top
     -1 let binding
     0 let active
+    0 let arrays
 
     while lexer tok lex do
         code count + let ins
@@ -609,6 +651,7 @@ func parse ptr@Lexer ptr@Instruction : int64 in
         end
 
         if op OP_STRUCT = op OP_FUNC = || active top 0 >= || && then ins unexpected_keyword end
+        if arrays op statement? op OP_WHILE = || && then ins unexpected_keyword end
 
         if op OP_STRUCT = then
             lexer parse_struct
@@ -631,6 +674,12 @@ func parse ptr@Lexer ptr@Instruction : int64 in
 
         else
             code count top tok Token.newline ?? link_branch let top
+
+            if op '[' = then arrays 1 + let arrays
+            elif op ']' = then
+                arrays 1 - let arrays
+                count ARRAY_EXTRA + let count
+            end
         end
 
         if op OP_STRUCT != then count 1 + let count end
@@ -641,6 +690,8 @@ func parse ptr@Lexer ptr@Instruction : int64 in
         opening Instruction.op ?? let op
 
         if op OP_WHILE = then opening "expected do" parse_error end
+
+        if op '[' = then opening "expected ]" parse_error end
 
         if op OP_IF = op OP_ELIF = || then opening "expected then" parse_error end
 

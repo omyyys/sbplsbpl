@@ -60,6 +60,17 @@ func binary_op int64 int64 ptr@Instruction : int64 in
     if op '/' = then a b / else a b % end
 end
 
+func store_elements int64 ptr@int64 int64 int64 : in
+    let address elements width n
+    address width n * guest_range let dest
+
+    0 let i
+    while i n < do
+        dest i width * + elements i + width memcpy
+        i 1 + let i
+    end
+end
+
 define CALL_DEPTH 1024
 define STEP_LIMIT 10000000
 
@@ -275,6 +286,14 @@ func interpret int64 ptr@Instruction ptr@int64 ptr@Binding : in
             sp ?? ins memory_address let p
             sp 1 + ?? let value
             if ins Instruction.value ?? 8 = then p ptr@int64 value !! else p value char !! end
+
+        elif op STORE_ARRAY = then
+            ins 1 + Instruction.value ?? let n
+            sp 1 - ?? let address
+            sp n - let sp
+
+            address sp 1 - ins Instruction.value ?? n store_elements
+            sp 1 - address !!
 
         elif op OP_VAR = op OP_DECLARE = || op OP_GLOBAL = || then
             bindings i 1 + frame ins bind_object

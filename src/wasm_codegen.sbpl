@@ -244,6 +244,21 @@ func wasm_address : in
     "    local.get $a i32.wrap_i64 " emit
 end
 
+func wasm_array int64 int64 : in
+    let width n
+    "    call $pop local.set $c" line
+
+    n let i
+    while i do
+        i 1 - let i
+        "    local.get $c i32.wrap_i64 call $pop " emit
+        if width 1 = then "i64.store8" else "i64.store" end emit
+        " offset=" i width * "" indexed
+    end
+
+    "    local.get $c call $push" line
+end
+
 func wasm_operation ptr@Instruction : in
     let ins
     ins Instruction.op ?? let op
@@ -284,6 +299,7 @@ func wasm_operation ptr@Instruction : in
     elif op OP_WRITE = then
         "    call $pop local.set $b " emit wasm_address "local.get $b " emit
         if value 1 = then "i64.store8" else "i64.store" end line
+    elif op STORE_ARRAY = then value ins 1 + Instruction.value ?? wasm_array
     elif op OP_FIELD = then "    call $pop i64.const " value " i64.add call $push" indexed
     elif op OP_NOP != then ins wasm_binary end
 end

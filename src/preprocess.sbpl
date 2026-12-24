@@ -25,7 +25,7 @@ func read_source string int64 : int64 in
         size n + let size
 
         if size SOURCE_LIMIT > then
-            file if SOURCE_LIMIT 65536 = then "input exceeds 64 KiB" else "input exceeds 256 KiB" end file_error
+            file "input exceeds 1 MiB" file_error
         end
     end
 

@@ -307,6 +307,28 @@ func check_join ptr@Instruction char int64 int64 : in
     1 exit
 end
 
+func check_array ptr@Instruction int64 int64 : in
+    let ins stack kind
+    0 let mismatch
+
+    while stack do
+        if stack top_type kind != then stack let mismatch end
+        stack pop_type let stack
+    end
+
+    if mismatch 0 = then return end
+
+    if ins 2 - Instruction.op ?? STORE_ARRAY = then
+        ins "nested array literal pushes a pointer and a count; drop the count or use a flat literal" type_error
+    end
+
+    ins Instruction.pos "type error" diagnostic
+    "array literal element " eprints mismatch type_depth eprint_int
+    " has type " eprints mismatch top_type print_type
+    " but the first has type " eprints kind print_type "" eputs
+    1 exit
+end
+
 func validate_instruction ptr@TypeCheck : in
     let check
     check TypeCheck.ins ?? let ins
@@ -315,6 +337,7 @@ func validate_instruction ptr@TypeCheck : in
     check TypeCheck.detail ?? let detail
 
     if op OP_CALL = then functions detail + ins stack check_call
+    elif op STORE_ARRAY = then ins stack detail check_array
     elif op OP_RETURN = then functions detail + ins stack check_output
     elif op OP_IF = op OP_ELSE = || op OP_DO = || op OP_LOOP = || op loop_jump? || then
         ins op stack detail check_join

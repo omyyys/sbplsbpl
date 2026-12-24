@@ -346,6 +346,28 @@ func lower_storage ptr@Binding int64 ptr@Instruction int64 ptr@Function : int64 
     head
 end
 
+; The storage is anonymous, so it stays out of the scope chain
+func lower_array ptr@Binding ptr@Instruction int64 int64 int64 ptr@Function : int64 in
+    let bindings ins index elements stack fn
+    elements type_depth let n
+    if n 0 = then ins "array literal needs at least one element" lowering_error end
+
+    elements n 1 - drop_types top_type let kind
+    ins STORE_ARRAY elements kind record_types
+
+    bindings 0 ins 1 + index 1 + kind pointer_to fn bind_name let slot
+    if fn functions != then slot else 0 end let source
+
+    kind type_size let width
+    ins Instruction.op OP_VAR !!
+    ins 1 + Instruction.value n width * !!
+    ins 2 + Instruction.value slot !!
+    ins 3 + Instruction.value width !!
+    ins 4 + Instruction.value n !!
+
+    stack kind pointer_to source push_value TYPE_INT64 push_type
+end
+
 struct Branch in
     opening ptr@Instruction
     before int64
@@ -605,6 +627,20 @@ func lower_body int64 ptr@Instruction ptr@Branch ptr@Binding int64 : int64 in
                 n 1 - let n
             end
             last let i
+
+        elif op '[' = then
+            branch 1 + let branch
+            branch Branch.opening ins !!
+            branch Branch.before stack !!
+            0 let stack
+            ins Instruction.op OP_NOP !!
+
+        elif op ']' = then
+            bindings ins i stack branch Branch.before ?? fn lower_array let stack
+            branch 1 - let branch
+
+            if fn_index 0 = branch branches = && then ins Instruction.op OP_GLOBAL !! end
+            i ARRAY_EXTRA + let i
 
         elif op OP_VAR = op OP_DECLARE = || then
             bindings head ins i 1 + fn lower_storage let head

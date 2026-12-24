@@ -1,0 +1,60 @@
+include "stdio.sbpl"
+
+func show ptr@int64 int64 : in
+    let xs n
+    0 let i
+    while i n < do
+        xs i int64?? printi64 ' ' putchar
+        i 1 + let i
+    end
+    '\n' putchar
+end
+
+func pair : int64 int64 in 8 9 end
+
+7 [ 1 2 + 4 pair ; computed elements
+    -5 dup ] show print
+
+5 let x
+[x x 1 + if x 5 = then 10 else 20 end] let xs n
+xs 1 42 int64$$
+xs n show
+
+[ 1.5 x float64 2.0 / ] drop 1 + ?? putf64
+[ 'h' 'i' '!' '\0' ] print puts
+
+[ "one" "two" NULL ptr@char ] drop 1 + ?? puts
+[ [ 1 2 ] drop [ 3 4 5 ] drop ] let rows count
+rows 1 + ?? 2 int64?? print count print
+
+func sum_down int64 : int64 in
+    let n
+    if n 0 = then 0 return end
+    'x' let guard
+    [ n n 10 * ] let ys unused
+    [ guard 'y' 'z' ] let cs m
+    n 1 - sum_down
+    ys ?? + ys 1 + ?? + cs 2 + ?? 'z' = + cs ?? 'x' = + m 3 = +
+end
+3 sum_down print
+
+func rotate : in
+    0 let i
+    NULL ptr@int64 let last
+    while i 3 < do
+        if i 0 = then [ 1 2 3 ] drop else last end let from
+        [ from 1 + ?? from 2 + ?? from ?? ] let last n
+        last n show
+        i 1 + let i
+    end
+end
+rotate
+
+if [ 0 1 ] drop 1 + ?? then
+    [ 1 2 3 4 5 6 7 8 9 ] show
+end
+
+struct Point in x int64 y int64 end
+var p Point
+p Point.y 6 !!
+[ p p ] drop 1 + ?? Point.y ?? print

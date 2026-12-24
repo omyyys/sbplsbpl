@@ -1,5 +1,5 @@
 define LIMIT 65536
-define SOURCE_LIMIT 262144
+define SOURCE_LIMIT 1048576
 
 include "frontend.sbpl"
 include "web_runtime.sbpl"

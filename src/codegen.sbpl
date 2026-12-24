@@ -219,6 +219,16 @@ func emit_write int64 : in
     2 drop_operands
 end
 
+func emit_array int64 int64 : in
+    let width n
+    1 flush_below
+    1 operand "rdi" load_operand
+    "    sub r12, " n 8 * "\n    mov rsi, r12" indexed
+
+    if width 1 = then "    %rep " n "\n    lodsq\n    stosb\n    %endrep" indexed
+    else "    mov ecx, " n "\n    rep movsq" indexed end
+end
+
 func emit_operation ptr@Instruction : in
     let ins
     ins Instruction.op ?? let op
@@ -278,6 +288,7 @@ func emit_operation ptr@Instruction : in
         '+' emit_arithmetic
     elif op OP_READ = then value emit_read
     elif op OP_WRITE = then value emit_write
+    elif op STORE_ARRAY = then value ins 1 + Instruction.value ?? emit_array
 
     elif op OP_WHILE != op OP_END != && op OP_NOP != && then
         ins emit_binary

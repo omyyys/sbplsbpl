@@ -1,0 +1,1 @@
+1:1: type error: nested array literal pushes a pointer and a count; drop the count or use a flat literal

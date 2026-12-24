@@ -1,0 +1,61 @@
+include "buffer.sbpl"
+
+struct Array in
+    storage Buffer
+    width int64
+end
+
+func arrayinit ptr@Array int64 : in
+    let a width
+    width 0 > "arrayinit: invalid element size" assert_msg
+    a Array.storage bufclear
+    a Array.width width !!
+end
+
+func __array_width__ ptr@Array : int64 in
+    Array.width ??
+    dup 0 > "array: call arrayinit first" assert_msg
+end
+
+func arraylen ptr@Array : int64 in
+    let a
+    a Array.storage buflen a __array_width__ /
+end
+
+; The returned address is valid until the array grows or the element is removed.
+func array& ptr@Array int64 : ptr@any in
+    let a index
+    index 0 >= index a arraylen < && "array: index out of bounds" assert_msg
+    a Array.storage Buffer.data ?? index a Array.width ?? * + ptr@any
+end
+
+func arrayappend ptr@Array ptr@any int64 : in
+    let a src count
+    a __array_width__ let width
+    count 0 >= count MALLOC_MAX_INT width / <= && "arrayappend: invalid count" assert_msg
+    a Array.storage src count width * bufappend
+end
+
+func arraypush ptr@Array ptr@any : in
+    1 arrayappend
+end
+
+func arraypop ptr@Array ptr@any : bool in
+    let a dest
+    a arraylen let n
+    if n 0 = then false return end
+    dest NULL != "arraypop: null destination" assert_msg
+
+    a Array.width ?? let width
+    dest a n 1 - array& width memmove
+    a Array.storage n 1 - width * __buf_set_length__
+    true
+end
+
+func arrayclear ptr@Array : in
+    Array.storage bufclear
+end
+
+func arrayfree ptr@Array : in
+    Array.storage buffree
+end

@@ -1,0 +1,47 @@
+include "array.sbpl"
+
+var b Buffer
+b bufstr "" streq? "empty buffer" assert_msg
+b NULL 0 bufappend
+b "hello" bufappendstr
+b '!' bufpush
+b bufstr "hello!" streq? "build a string" assert_msg
+b "x\0y" 3 bufappend
+b buflen 9 = "count embedded zeros" assert_msg
+
+8 malloc ptr@int64 let guard
+guard 42 !!
+b b bufstr b buflen bufappend
+b buflen 18 = "append buffer to itself" assert_msg
+b bufstr "hello!x\0yhello!x\0y" 19 memeq? "preserve bytes and terminator" assert_msg
+guard ?? 42 = "growth preserves adjacent allocation" assert_msg
+guard free
+
+b bufclear
+b buflen 0 = b bufstr ?? 0 = && "clear buffer" assert_msg
+b 'a' bufpush
+b bufstr "a" streq? "reuse buffer" assert_msg
+b buffree
+
+var a Array
+a sizeof(int64) arrayinit
+a [ 10 20 30 ] arrayappend
+a 1 array& ptr@int64 42 !!
+a a 1 array& arraypush
+a arraylen 4 = "element count" assert_msg
+a 0 array& ptr@int64 ?? 10 = "first element" assert_msg
+var value int64
+a value arraypop value ?? 42 = && "push a copy" assert_msg
+a value arraypop value ?? 30 = && "pop in reverse order" assert_msg
+a arrayclear
+a value arraypop ! value ?? 30 = && "empty pop leaves destination alone" assert_msg
+
+struct Point in x int64 y int64 end
+var p Point
+a sizeof@Point arrayinit
+p Point.y 7 !!
+a p arraypush
+p Point.y 8 !!
+a 0 array& ptr@Point Point.y ?? 7 = "copy a struct" assert_msg
+a arrayfree
+malloc_validate "heap after freeing array and buffer" assert_msg

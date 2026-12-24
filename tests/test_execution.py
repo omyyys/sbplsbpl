@@ -85,6 +85,10 @@ def test_system_status(compiler, tmp_path, backend):
 @pytest.mark.parametrize("library,expression,error", [
     ("assert", "false assert", b"assertion failed"),
     ("assert", 'false "bad size" assert_msg', b"assertion failed: bad size"),
+    ("buffer", "var b Buffer b NULL -1 bufappend", b"assertion failed: bufappend: invalid size"),
+    ("array", "var a Array a 8 arrayinit a 0 array& drop", b"assertion failed: array: index out of bounds"),
+    ("array", "var a Array a 8 arrayinit a NULL 2305843009213693953 arrayappend",
+     b"assertion failed: arrayappend: invalid count"),
     ("math", "0.0 ln drop", b"ln requires a positive number"),
     ("math", "-1.0 ln drop", b"ln requires a positive number"),
     ("string", '"bad" stoi drop', b"stoi: invalid or out-of-range int64"),

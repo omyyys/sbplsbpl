@@ -1,0 +1,74 @@
+include "malloc.sbpl"
+
+; A zeroed Buffer is empty, length and capacity exclude the trailing zero
+struct Buffer in
+    data ptr@char
+    length int64
+    capacity int64
+end
+
+func buflen ptr@Buffer : int64 in
+    Buffer.length ??
+end
+
+func bufstr ptr@Buffer : string in
+    Buffer.data ?? let data
+    if data NULL = then "" else data end
+end
+
+func __buf_set_length__ ptr@Buffer int64 : in
+    let b n
+    b Buffer.length n !!
+    b Buffer.data ?? let data
+    if data NULL != then data n '\0' char$$ end
+end
+
+func bufappend ptr@Buffer ptr@any int64 : in
+    let b src count
+    if count 0 = then return end
+
+    b buflen let length
+    count 0 > count MALLOC_MAX_INT length - < && "bufappend: invalid size" assert_msg
+    src NULL != "bufappend: null source" assert_msg
+
+    length count + let needed
+    b Buffer.data ?? let data
+    b Buffer.capacity ?? let capacity
+
+    if needed capacity > then
+        if capacity 0 = then 16 let capacity
+        elif capacity MALLOC_MAX_INT 2 / <= then capacity 2 * let capacity end
+        if capacity needed < then needed let capacity end
+
+        ; An append from this buffer must follow the data if realloc moves it
+        src data - let offset
+        data capacity 1 + realloc ptr@char let data
+        data NULL != "bufappend: allocation failed" assert_msg
+        if offset 0 >= offset length <= && then data offset + ptr@any let src end
+
+        b Buffer.data data !!
+        b Buffer.capacity capacity !!
+    end
+
+    data length + src count memmove
+    b needed __buf_set_length__
+end
+
+func bufappendstr ptr@Buffer string : in
+    dup strlen bufappend
+end
+
+func bufpush ptr@Buffer char : in
+    var byte char
+    byte swap !!
+    byte 1 bufappend
+end
+
+func bufclear ptr@Buffer : in
+    0 __buf_set_length__
+end
+
+func buffree ptr@Buffer : in
+    dup Buffer.data ?? free
+    0 sizeof@Buffer memset
+end

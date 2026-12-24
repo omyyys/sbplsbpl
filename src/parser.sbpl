@@ -642,6 +642,8 @@ func parse ptr@Lexer ptr@Instruction : int64 in
             ins Instruction.value 0 !!
         end
 
+        if ins Instruction.op ?? OP_RETURN = then ins Instruction.value active !! end
+
         ins Instruction.op ?? let op
 
         if op OP_FUNC = op OP_END = || op OP_ELSE = || op OP_ELIF = || op OP_THEN = || op OP_DO = || then
@@ -670,6 +672,7 @@ func parse ptr@Lexer ptr@Instruction : int64 in
         elif op OP_END = top 0 < && active 0 != && then
             functions active + Function.finish count !!
             ins Instruction.op OP_RETURN !!
+            ins Instruction.value active !!
             0 let active
 
         else

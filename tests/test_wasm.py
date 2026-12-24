@@ -81,6 +81,37 @@ j print
     assert result.stdout == "3\ntwo words\né\n1\nEXAMPLE=hello\n1\n".encode()
 
 
+def test_wasm_dynamic_stack(wasm, tmp_path):
+    source = tmp_path / "stack.sbpl"
+    program = '''include "stdio.sbpl"
+func order int64 int64 int64 : int64 int64 in reach drop swap end
+100 1 2 3 order - +
+0 while dup 5 < do
+    1 +
+    if dup 3 = then break end
+end
++ print
+[ 7 8 9 ] 1 - int64?? print
+STDOUT "ok\\n" 3 sys_write print
+'''
+    source.write_text(program)
+    expected = b"104\n9\nok\n3\n"
+    assert wasm("-r", "--keep-asm", source.name).stdout == expected
+    assert b"$push" not in source.with_suffix(".wat").read_bytes()
+
+    source.write_text(program + '''
+func count int64 : in
+    let n
+    while n do
+        n
+        n 1 - let n
+    end
+end
+4 count + + + print
+''')
+    assert wasm("--unsafe", "-r", source.name).stdout == expected + b"10\n"
+
+
 def test_wasm_frame_growth(wasm, tmp_path):
     source = tmp_path / "frames.sbpl"
     source.write_text('''func descend int64 : int64 in

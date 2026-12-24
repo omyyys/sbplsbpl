@@ -39,7 +39,7 @@ end
 
 func wasm_sys1 : in
     wasm_break
-    "  (func $sys1 (param $a i64) (param $nr i64) (result i64)" line
+    "  (func $sys1 (param $nr i64) (param $a i64) (result i64)" line
     "    local.get $nr i64.const " SYS_CLOSE " i64.eq if" indexed
     "      local.get $a i64.const 2147483647 i64.gt_u if i64.const -9 return end" line
     "      local.get $a i32.wrap_i64 call $close call $errno return" line
@@ -79,17 +79,17 @@ end
 func wasm_syscall int64 : in
     let n
     if n 1 = then
-        "    call $pop call $pop call $sys1 call $push" line
+        "    call $sys1" line
     elif n 3 = then
-        "    call $pop call $pop call $pop call $pop call $sys3 call $push" line
+        "    call $sys3" line
     elif n 4 = then
-        "    call $pop drop call $pop call $pop call $pop call $pop call $sys4 call $push" line
+        "    drop call $sys4" line
     else
         while n do
-            "    call $pop drop" line
+            "    drop" line
             n 1 - let n
         end
-        "    call $pop drop i64.const -38 call $push" line
+        "    drop i64.const -38" line
     end
 end
 
@@ -122,7 +122,7 @@ func wasm_transfer : in
 end
 
 func wasm_sys3 : in
-    "  (func $sys3 (param $len i64) (param $ptr i64) (param $fd i64) (param $nr i64) (result i64)" line
+    "  (func $sys3 (param $nr i64) (param $fd i64) (param $ptr i64) (param $len i64) (result i64)" line
     "    local.get $nr i64.const 1 i64.gt_u if i64.const -38 return end" line
     "    local.get $fd i64.const 2147483647 i64.gt_u if i64.const -9 return end" line
     "    local.get $fd i64.const 3 i64.le_u if" line
@@ -139,7 +139,7 @@ end
 
 ; WASI fd 3 is the preopened working directory. Only request the rights needed for this open.
 func wasm_sys4 : in
-    "  (func $sys4 (param $flags i64) (param $path i64) (param $dir i64) (param $nr i64) (result i64)" line
+    "  (func $sys4 (param $nr i64) (param $dir i64) (param $path i64) (param $flags i64) (result i64)" line
     "    (local $n i32) (local $err i32) (local $fd i32) (local $rights i64)" line
     "    local.get $nr i64.const " SYS_OPENAT " i64.ne if i64.const -38 return end" indexed
     "    local.get $dir i64.const -100 i64.ne if i64.const -9 return end" line

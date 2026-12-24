@@ -6,9 +6,15 @@ define JUMP_TARGET 2 char
 
 declare reachable char LIMIT 1 +
 declare worklist int64 LIMIT 1 +
+declare stack_depths int64 LIMIT 1 +
 var work_size int64
 var needs_print bool
 var needs_args bool
+
+define STACK_SLOT_LIMIT 1000
+
+; Set when paths disagree on the stack depth, or when it exceeds the limit
+var dynamic_stack bool
 
 func storage_op? char : bool in
     let op
@@ -20,9 +26,48 @@ func unconditional_jump? char : bool in
     op OP_ELIF = op OP_ELSE = || op OP_LOOP = || op loop_jump? ||
 end
 
-func visit_instruction int64 : in
-    let i
-    if reachable i + ?? then return end
+; Returns the number of values consumed, then the number produced
+func stack_effect ptr@Instruction : int64 int64 in
+    let ins
+    ins Instruction.op ?? let op
+    ins Instruction.value ?? let value
+    op stack_inputs let inputs
+
+    if op OP_CALL = then
+        functions value + let fn
+        fn Function.arity ?? fn Function.results ??
+
+    elif op OP_RETURN = then functions value + Function.results ?? 0
+    elif op OP_SYSCALL = then value 1 + 1
+    elif op OP_LET = then value 0
+    elif op STORE_ARRAY = then ins 1 + Instruction.value ?? 1 + 1
+    elif op OP_WRITE = then 2 0
+    elif op OP_DROP = op PRINT_INT = || op OP_THEN = || op OP_DO = || then 1 0
+    elif inputs then inputs if op OP_DUP = op OP_OVER = || then inputs 1 + else inputs end
+
+    elif op OP_NOP = op OP_FUNC = || op OP_END = || op storage_op? || then 0 0
+    elif op OP_IF = op OP_WHILE = || op unconditional_jump? || then 0 0
+
+    elif op PUSH_INT = op PUSH_CHAR = || op PUSH_STRING = || op IDENT = || then 0 1
+    elif op OP_ARGC = op OP_ARGV = || op OP_ENVP = || then 0 1
+
+    elif "~!" op strcontains? op OP_READ = || op OP_FIELD = || then 1 1
+    elif op CAST_CHAR = op CAST_FLOAT = || op FLOAT_TO_INT = || then 1 1
+
+    else 2 1 end
+end
+
+func visit_instruction int64 int64 : in
+    let i depth
+    stack_depths i + let entry
+
+    if reachable i + ?? then
+        if entry ?? depth != then dynamic_stack true !! end
+        return
+    end
+
+    if depth STACK_SLOT_LIMIT > then dynamic_stack true !! end
+    entry depth !!
     reachable i + LIVE !!
     worklist work_size ?? + i !!
     work_size dup ?? 1 + !!
@@ -31,7 +76,7 @@ end
 ; Keep instruction indices stable for branch targets and binding slots
 func mark_reachable int64 ptr@Instruction : in
     let count code
-    0 visit_instruction
+    0 0 visit_instruction
 
     while work_size ?? do
         work_size dup ?? 1 - !!
@@ -41,24 +86,31 @@ func mark_reachable int64 ptr@Instruction : in
             ins Instruction.op ?? let op
             ins Instruction.value ?? let value
 
+            stack_depths i + ?? let depth
+            ins stack_effect let inputs outputs
+            if depth inputs < op OP_RETURN = depth inputs != && || then dynamic_stack true !! end
+            depth inputs - outputs + let depth
+
             if op OP_FUNC = then
-                functions value + Function.finish ?? 1 + visit_instruction
+                functions value + Function.finish ?? 1 + depth visit_instruction
 
             elif op OP_LET = op storage_op? || then
-                i value + 1 + visit_instruction
+                i value + 1 + depth visit_instruction
 
             elif op OP_THEN = op OP_DO = || op unconditional_jump? || then
                 value 1 + let target
                 target 0 >= target count <= && "jump target outside program" assert_msg
-                target visit_instruction
+                target depth visit_instruction
                 reachable target + JUMP_TARGET !!
-                if op OP_THEN = op OP_DO = || then i 1 + visit_instruction end
+                if op OP_THEN = op OP_DO = || then i 1 + depth visit_instruction end
 
             elif op OP_RETURN != then
-                if op OP_CALL = then functions value + Function.start ?? 1 + visit_instruction
+                if op OP_CALL = then
+                    functions value + let fn
+                    fn Function.start ?? 1 + fn Function.arity ?? visit_instruction
                 elif op PRINT_INT = then needs_print true !!
                 elif op OP_ARGC = op OP_ARGV = || op OP_ENVP = || then needs_args true !! end
-                i 1 + visit_instruction
+                i 1 + depth visit_instruction
             end
         end
     end

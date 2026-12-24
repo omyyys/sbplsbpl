@@ -1,0 +1,308 @@
+include "math.sbpl"
+include "malloc.sbpl"
+
+; entries are stored row by row
+struct Matrix in
+    rows int64
+    cols int64
+    data ptr@float64
+end
+
+func matsize ptr@Matrix : int64 in
+    dup Matrix.rows ?? swap Matrix.cols ?? *
+end
+
+func matfill ptr@Matrix float64 : in
+    let m value
+    m Matrix.data ?? let data
+    m matsize let size
+
+    0 let i
+    while i size < do
+        data i value float64$$
+        i 1 + let i
+    end
+end
+
+; entries share an allocation with the matrix, so free releases both
+func __mat_alloc__ int64 int64 : ptr@Matrix in
+    let rows cols
+    rows 0 > cols 0 > && "matrix: dimensions must be positive" assert_msg
+
+    MALLOC_MAX_INT sizeof@Matrix - sizeof(float64) / let limit
+    rows limit cols / <= "matrix: dimensions too large" assert_msg
+
+    rows cols * sizeof(float64) * sizeof@Matrix + malloc ptr@Matrix let m
+    m NULL != "matrix: allocation failed" assert_msg
+
+    m Matrix.rows rows !!
+    m Matrix.cols cols !!
+    m Matrix.data m 1 + ptr@float64 !!
+    m
+end
+
+func matrix int64 int64 : ptr@Matrix in
+    __mat_alloc__ let m
+    m 0.0 matfill
+    m
+end
+
+; [ 1.0 2.0 3.0 4.0 ] 2 2 mat
+func mat ptr@float64 int64 int64 int64 : ptr@Matrix in
+    let data count rows cols
+    rows cols __mat_alloc__ let m
+    count m matsize = "mat: number of entries must equal rows * cols" assert_msg
+
+    m Matrix.data ?? data count sizeof(float64) * memcpy
+    m
+end
+
+func mat& ptr@Matrix int64 int64 : ptr@float64 in
+    let m row col
+    row 0 >= row m Matrix.rows ?? < && "matrix: row out of bounds" assert_msg
+    col 0 >= col m Matrix.cols ?? < && "matrix: column out of bounds" assert_msg
+
+    m Matrix.data ?? row m Matrix.cols ?? * + col +
+end
+
+func mat?? ptr@Matrix int64 int64 : float64 in
+    mat& ??
+end
+
+func mat$$ ptr@Matrix int64 int64 float64 : in
+    let value
+    mat& value !!
+end
+
+func matident int64 : ptr@Matrix in
+    let n
+    n n matrix let m
+
+    0 let i
+    while i n < do
+        m i i 1.0 mat$$
+        i 1 + let i
+    end
+
+    m
+end
+
+func __mat_like__ ptr@Matrix : ptr@Matrix in
+    dup Matrix.rows ?? swap Matrix.cols ?? __mat_alloc__
+end
+
+func __mat_same_shape__ ptr@Matrix ptr@Matrix : bool in
+    let a b
+    a Matrix.rows ?? b Matrix.rows ?? =
+    a Matrix.cols ?? b Matrix.cols ?? = &&
+end
+
+func matcpy ptr@Matrix ptr@Matrix : in
+    let dest src
+    dest src __mat_same_shape__ "matcpy: incompatible shapes" assert_msg
+    dest Matrix.data ?? src Matrix.data ?? src matsize sizeof(float64) * memcpy
+end
+
+func matcpy_new ptr@Matrix : ptr@Matrix in
+    let src
+    src __mat_like__ let dest
+    dest src matcpy
+    dest
+end
+
+; result = a + factor * b
+func __mat_add_scaled__ ptr@Matrix ptr@Matrix float64 ptr@Matrix string : in
+    let a b factor result message
+    a b __mat_same_shape__ a result __mat_same_shape__ && message assert_msg
+
+    a Matrix.data ?? b Matrix.data ?? result Matrix.data ?? let x y z
+    a matsize let size
+
+    0 let i
+    while i size < do
+        z i x i float64?? y i float64?? factor * + float64$$
+        i 1 + let i
+    end
+end
+
+func matadd ptr@Matrix ptr@Matrix ptr@Matrix : in
+    1.0 swap "matadd: incompatible shapes" __mat_add_scaled__
+end
+
+func matadd_new ptr@Matrix ptr@Matrix : ptr@Matrix in
+    let a b
+    a __mat_like__ let result
+    a b result matadd
+    result
+end
+
+func matsub ptr@Matrix ptr@Matrix ptr@Matrix : in
+    -1.0 swap "matsub: incompatible shapes" __mat_add_scaled__
+end
+
+func matsub_new ptr@Matrix ptr@Matrix : ptr@Matrix in
+    let a b
+    a __mat_like__ let result
+    a b result matsub
+    result
+end
+
+func matscale ptr@Matrix float64 ptr@Matrix : in
+    let m factor result
+    m result __mat_same_shape__ "matscale: incompatible shapes" assert_msg
+
+    m Matrix.data ?? result Matrix.data ?? let x z
+    m matsize let size
+
+    0 let i
+    while i size < do
+        z i x i float64?? factor * float64$$
+        i 1 + let i
+    end
+end
+
+func matscale_new ptr@Matrix float64 : ptr@Matrix in
+    let m factor
+    m __mat_like__ let result
+    m factor result matscale
+    result
+end
+
+func matmul ptr@Matrix ptr@Matrix ptr@Matrix : in
+    let a b result
+    a Matrix.rows ?? a Matrix.cols ?? b Matrix.cols ?? let rows inner cols
+
+    inner b Matrix.rows ?? =
+    result Matrix.rows ?? rows = &&
+    result Matrix.cols ?? cols = && "matmul: incompatible shapes" assert_msg
+
+    a Matrix.data ?? b Matrix.data ?? result Matrix.data ?? let x y z
+    z x != z y != && "matmul: result cannot be an operand" assert_msg
+
+    0 let i
+    while i rows < do
+        0 let j
+        while j cols < do
+            0.0 let sum
+
+            0 let k
+            while k inner < do
+                x k float64?? y k cols * j + float64?? * sum + let sum
+                k 1 + let k
+            end
+
+            z j sum float64$$
+            j 1 + let j
+        end
+
+        x inner + let x
+        z cols + let z
+        i 1 + let i
+    end
+end
+
+func matmul_new ptr@Matrix ptr@Matrix : ptr@Matrix in
+    let a b
+    a Matrix.rows ?? b Matrix.cols ?? __mat_alloc__ let result
+    a b result matmul
+    result
+end
+
+func mattrans ptr@Matrix ptr@Matrix : in
+    let m result
+    m Matrix.rows ?? m Matrix.cols ?? let rows cols
+
+    result Matrix.rows ?? cols =
+    result Matrix.cols ?? rows = && "mattrans: incompatible shapes" assert_msg
+
+    m Matrix.data ?? result Matrix.data ?? let x z
+    x z != "mattrans: result cannot be the operand" assert_msg
+
+    0 let i
+    while i rows < do
+        0 let j
+        while j cols < do
+            z j rows * i + x i cols * j + float64?? float64$$
+            j 1 + let j
+        end
+
+        i 1 + let i
+    end
+end
+
+func mattrans_new ptr@Matrix : ptr@Matrix in
+    let m
+    m Matrix.cols ?? m Matrix.rows ?? __mat_alloc__ let result
+    m result mattrans
+    result
+end
+
+func __mat_vector__ ptr@Matrix : bool in
+    dup Matrix.rows ?? 1 = swap Matrix.cols ?? 1 = ||
+end
+
+func matdot ptr@Matrix ptr@Matrix : float64 in
+    let a b
+    a __mat_vector__ b __mat_vector__ && "matdot: operands must be vectors" assert_msg
+    a matsize b matsize = "matdot: incompatible shapes" assert_msg
+
+    a Matrix.data ?? b Matrix.data ?? let x y
+    a matsize let size
+    0.0 let sum
+
+    0 let i
+    while i size < do
+        x i float64?? y i float64?? * sum + let sum
+        i 1 + let i
+    end
+
+    sum
+end
+
+func mattrace ptr@Matrix : float64 in
+    let m
+    m Matrix.rows ?? let n
+    n m Matrix.cols ?? = "mattrace: matrix must be square" assert_msg
+    0.0 let sum
+
+    0 let i
+    while i n < do
+        m i i mat?? sum + let sum
+        i 1 + let i
+    end
+
+    sum
+end
+
+func mateq? ptr@Matrix ptr@Matrix float64 : bool in
+    let a b tolerance
+    if a b __mat_same_shape__ ! then false return end
+
+    a Matrix.data ?? b Matrix.data ?? let x y
+    a matsize let size
+
+    0 let i
+    while i size < do
+        if x i float64?? y i float64?? - absf64 tolerance <= ! then false return end
+        i 1 + let i
+    end
+
+    true
+end
+
+func putmat ptr@Matrix : in
+    let m
+
+    0 let i
+    while i m Matrix.rows ?? < do
+        0 let j
+        while j m Matrix.cols ?? < do
+            if j 0 > then ' ' putchar end
+            m i j mat?? printf64
+            j 1 + let j
+        end
+
+        '\n' putchar
+        i 1 + let i
+    end
+end

@@ -89,6 +89,14 @@ def test_system_status(compiler, tmp_path, backend):
     ("math", "-1.0 ln drop", b"ln requires a positive number"),
     ("string", '"bad" stoi drop', b"stoi: invalid or out-of-range int64"),
     ("string", '"9223372036854775808" stoi drop', b"stoi: invalid or out-of-range int64"),
+    ("extras/linalg", "0 3 matrix drop", b"assertion failed: matrix: dimensions must be positive"),
+    ("extras/linalg", "4294967296 4294967296 matrix drop", b"assertion failed: matrix: dimensions too large"),
+    ("extras/linalg", "[ 1.0 2.0 3.0 ] 2 2 mat drop",
+     b"assertion failed: mat: number of entries must equal rows * cols"),
+    ("extras/linalg", "2 3 matrix 0 3 mat?? drop", b"assertion failed: matrix: column out of bounds"),
+    ("extras/linalg", "2 3 matrix 3 2 matrix matadd_new drop", b"assertion failed: matadd: incompatible shapes"),
+    ("extras/linalg", "2 3 matrix dup matmul_new drop", b"assertion failed: matmul: incompatible shapes"),
+    ("extras/linalg", "2 matident dup dup matmul", b"assertion failed: matmul: result cannot be an operand"),
 ])
 def test_stdlib_error(library, expression, error, compiler, tmp_path, backend):
     source = tmp_path / "error.sbpl"

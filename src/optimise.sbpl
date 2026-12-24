@@ -433,8 +433,13 @@ func mirror_comparison char : char in
     else op end
 end
 
+var inline_call ptr@Instruction
+
 func branch_follows? ptr@Instruction : bool in
     1 + Instruction.op ?? let op
+    if op OP_RETURN = inline_call ?? NULL != && then
+        inline_call ?? 1 + Instruction.op ?? let op
+    end
     op OP_THEN = op OP_DO = ||
 end
 
@@ -547,4 +552,66 @@ func clear_frame int64 : in
         size 16 - let size
     end
     if size then "    mov qword [rbp-8], 0" line end
+end
+
+define INLINE_LIMIT 40
+
+; The return ending each inlined function, or zero for functions that need a call
+declare inline_ends int64 LIMIT
+declare inline_costs int64 LIMIT
+
+func straight_line? char : bool in
+    let op
+    op starts_condition? op unconditional_jump? || op storage_op? ||
+    op OP_THEN = || op OP_DO = || op OP_END = || !
+end
+
+func measure_inline int64 : in
+    let index
+    functions index + Function.start ?? 1 + let i
+    0 let cost
+
+    while program i + Instruction.op ?? OP_RETURN != do
+        program i + let ins
+        ins Instruction.op ?? let op
+        cost 1 + let cost
+
+        if op OP_CALL = then
+            ins Instruction.value ?? let callee
+            if inline_ends callee + ?? 0 = then return end
+            cost inline_costs callee + ?? + let cost
+        end
+
+        if op straight_line? ! cost INLINE_LIMIT > || then return end
+        i 1 + let i
+    end
+
+    inline_ends index + i !!
+    inline_costs index + cost !!
+end
+
+; Calling only earlier inlined functions rules out recursion, so their bindings can be static
+func find_inlines : in
+    1 let index
+
+    while index function_count ?? <= do
+        index measure_inline
+        functions index + Function.start ?? let i
+
+        while i inline_ends index + ?? < do
+            bindings i + Binding.local 0 !!
+            i 1 + let i
+        end
+        index 1 + let index
+    end
+end
+
+func emit_inline ptr@Instruction : in
+    let ins
+    ins Instruction.value ?? let index
+    inline_call ?? let previous
+
+    inline_call ins !!
+    functions index + Function.start ?? 1 + inline_ends index + ?? program bindings emit_body
+    inline_call previous !!
 end

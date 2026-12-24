@@ -242,8 +242,11 @@ func emit_operation ptr@Instruction : in
     elif op OP_ENVP = then "mov" "[__envp__]" push_result
 
     elif op OP_CALL = then
-        flush_operands
-        "    call fn_" value "" indexed
+        if inline_ends value + ?? then ins emit_inline
+        else
+            flush_operands
+            "    call fn_" value "" indexed
+        end
 
     elif op OP_RETURN = then
         flush_operands
@@ -483,12 +486,11 @@ func emit_body int64 int64 ptr@Instruction ptr@Binding : in
         end
         i 1 + let i
     end
-
-    flush_operands
 end
 
 func generate_nasm int64 ptr@Instruction ptr@Binding : in
     let count code bindings
+    find_inlines
     count bindings global_slots let slots
     count code slots emit_data
     "section .text\nglobal _start" line
@@ -501,6 +503,7 @@ func generate_nasm int64 ptr@Instruction ptr@Binding : in
     end
 
     0 count code bindings emit_body
+    flush_operands
     if reachable count + ?? JUMP_TARGET = then "L" count ":" indexed end
     "    mov eax, 60\n    xor edi, edi\n    syscall" line
 
@@ -508,7 +511,7 @@ func generate_nasm int64 ptr@Instruction ptr@Binding : in
     while index function_count ?? <= do
         functions index + let fn
         fn Function.start ?? 1 + let start
-        if reachable start + ?? then
+        if reachable start + ?? 0 != inline_ends index + ?? 0 = && then
             index emit_function
             start fn Function.finish ?? 1 + code bindings emit_body
         end

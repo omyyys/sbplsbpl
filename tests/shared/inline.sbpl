@@ -1,0 +1,46 @@
+func double int64 : int64 in dup + end
+func between? int64 int64 int64 : int64 in
+    let n low high
+    n low >= n high <= &&
+end
+func digit? int64 : int64 in 48 57 between? end
+func order int64 int64 : int64 int64 in
+    let a b
+    b a return
+    unreachable
+end
+func early int64 : int64 in late 1 + end
+func late int64 : int64 in 2 * end
+
+; Results still held in the function's own bindings must survive another call.
+func same int64 : int64 in
+    let n
+    n
+end
+
+1 same 2 same 3 same print print print
+3 4 order print print
+5 double double early print
+
+if 53 digit? then 1 print end
+if 58 digit? ! then 2 print end
+0 while dup 0 9 between? do 1 + end print
+
+func sum_to int64 : int64 in
+    let n
+    if n 0 <= then 0 return end
+    n same n 1 - sum_to + n same n - +
+end
+10 sum_to print
+
+func ping int64 : int64 in
+    let n
+    n pong n +
+end
+
+func pong int64 : int64 in
+    let n
+    if n 0 <= then 0 return end
+    n 1 - ping
+end
+4 ping print

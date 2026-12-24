@@ -13,6 +13,9 @@ ifeq ($(wildcard sbpl),)
 sbpl: bootstrap
 endif
 
+# The seed predates -O1, so set it for both NASM invocations.
+bootstrap: export NASMENV := -O1 $(NASMENV)
+
 # Refresh the seed from build/stage3.asm after make verify and make test.
 bootstrap: bootstrap/linux-x86_64.asm | build/std
 	nasm -felf64 -o build/seed.o $<

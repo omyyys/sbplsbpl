@@ -521,11 +521,12 @@ func assemble string string string : bool in
     args "env" !!
     args 1 + "nasm" !!
     args 2 + "-felf64" !!
-    args 3 + "-g" !!
-    args 4 + "-o" !!
-    args 5 + obj !!
-    args 6 + asm !!
-    args 7 + NULL ptr@char !!
+    args 3 + "-O1" !!
+    args 4 + "-g" !!
+    args 5 + "-o" !!
+    args 6 + obj !!
+    args 7 + asm !!
+    args 8 + NULL ptr@char !!
     if args run_tool ! then false return end
 
     args 1 + "ld" !!

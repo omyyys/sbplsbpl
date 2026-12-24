@@ -16,3 +16,8 @@ define EMPTY
 define TEXT "VALUE\n"
 EMPTY TEXT ?? int64 print
 TEXT 5 + ?? int64 print
+
+define VALUE< 42
+VALUE< print
+3 VALUE= print
+2 VALUE<< print

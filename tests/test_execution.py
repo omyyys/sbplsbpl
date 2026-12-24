@@ -93,6 +93,8 @@ def test_system_status(compiler, tmp_path, backend):
     ("math", "-1.0 ln drop", b"ln requires a positive number"),
     ("string", '"bad" stoi drop', b"stoi: invalid or out-of-range int64"),
     ("string", '"9223372036854775808" stoi drop', b"stoi: invalid or out-of-range int64"),
+    ("extras/bigint", 'var n BigInt "12x" n bigint_parse', b"assertion failed: bigint: expected decimal digits"),
+    ("extras/bigint", "var n BigInt n n n b/", b"assertion failed: bigint: division by zero"),
     ("extras/linalg", "0 3 matrix drop", b"assertion failed: matrix: dimensions must be positive"),
     ("extras/linalg", "4294967296 4294967296 matrix drop", b"assertion failed: matrix: dimensions too large"),
     ("extras/linalg", "[ 1.0 2.0 3.0 ] 2 2 mat drop",

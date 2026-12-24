@@ -218,6 +218,17 @@ declare definitions Definition LIMIT
 var definition_count int64
 var expansions int64
 
+func comparison_suffix ptr@Lexer : int64 in
+    let lexer
+    lexer current let c
+    if c '=' = then 1 return end
+    if c '<' != c '>' != && then 0 return end
+
+    lexer Lexer.cursor ?? 1 + ?? let next
+    if next c = then 0 return end
+    if next '=' = then 2 else 1 end
+end
+
 func process_define ptr@Lexer : in
     let lexer
     lexer skip_inline
@@ -230,6 +241,8 @@ func process_define ptr@Lexer : in
 
     lexer Lexer.cursor ?? let name
     while lexer current word_char? do lexer advance end
+    lexer comparison_suffix let suffix
+    while suffix do lexer advance suffix 1 - let suffix end
     lexer Lexer.cursor ?? name - let len
     entry Definition.name name len copy_text !!
 
@@ -243,12 +256,8 @@ func process_define ptr@Lexer : in
     if lexer current '\n' = then lexer advance end
 end
 
-func preprocess ptr@Lexer ptr@Token : bool in
-    let lexer tok
-
-    if tok Token.kind ?? TOK_WORD != then false return end
-    if tok "define" word_is? then lexer process_define true return end
-    if tok "include" word_is? then lexer process_include true return end
+func expand_definition ptr@Lexer ptr@Token int64 : bool in
+    let lexer tok suffix
 
     definition_count ?? let i
     while i do
@@ -256,6 +265,7 @@ func preprocess ptr@Lexer ptr@Token : bool in
         definitions i + let entry
 
         if tok entry Definition.name ?? word_is? then
+            while suffix do lexer advance suffix 1 - let suffix end
             entry Definition.size ?? let size
             lexer Lexer.cursor ?? size - let start
 
@@ -271,4 +281,21 @@ func preprocess ptr@Lexer ptr@Token : bool in
     end
 
     false
+end
+
+func preprocess ptr@Lexer ptr@Token : bool in
+    let lexer tok
+
+    if tok Token.kind ?? TOK_WORD != then false return end
+    if tok "define" word_is? then lexer process_define true return end
+    if tok "include" word_is? then lexer process_include true return end
+
+    ; Leave an adjacent comparison untouched unless the full alias is defined.
+    lexer comparison_suffix let suffix
+    if suffix then
+        tok Token.length dup ?? suffix + !!
+        if lexer tok suffix expand_definition then true return end
+        tok Token.length dup ?? suffix - !!
+    end
+    lexer tok 0 expand_definition
 end

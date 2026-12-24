@@ -1,0 +1,46 @@
+include "extras/bigint.sbpl"
+
+var a BigInt
+var b BigInt
+var result BigInt
+1 bigint let one
+
+"+00099999999999999999999" a bigint_parse
+a one a b+
+a putbigint
+a one a b-
+a putbigint
+
+b a bigintcpy
+a b b= a b b<= && a b b>= && "equal copies" assert_msg
+a a a b-
+a putbigint
+b a b> a b b!= && "independent copy" assert_msg
+
+-9223372036854775808 a bigint_set
+a one result b-
+result putbigint
+result a b< a result b<= ! && result a b>= ! && "negative comparison" assert_msg
+one a one bigintadd
+one putbigint
+one bigintfree
+
+"-123456789012345678901234567890" a bigint_parse
+"987654321098765432109" b bigint_parse
+a b result b*
+result putbigint
+result a result b/
+result b bigintcmp 0 = "exact division" assert_msg
+a b result bigintmod
+a b a b bigintdivmod
+a putbigint
+b putbigint
+b result bigintcmp 0 = "signed remainder" assert_msg
+
+"-000" a bigint_parse
+a b a b*
+a putbigint
+a bigint_clear
+b bigint_clear
+result bigint_clear
+malloc_validate "heap after bigint arithmetic" assert_msg

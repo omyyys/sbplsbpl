@@ -1,0 +1,270 @@
+include "malloc.sbpl"
+
+; One decimal digit per byte least significant first, zero has length 0
+struct BigInt in
+    digits ptr@char
+    length int64
+    negative bool
+end
+
+define b+ bigintadd
+define b- bigintsub
+define b* bigintmul
+define b/ bigintdiv
+
+define b= bigintcmp 0 =
+define b!= bigintcmp 0 !=
+define b< bigintcmp 0 <
+define b<= bigintcmp 0 <=
+define b> bigintcmp 0 >
+define b>= bigintcmp 0 >=
+
+; Use bigint_clear for a var, bigintfree for a value allocated by bigint.
+func bigint_clear ptr@BigInt : in
+    dup BigInt.digits ?? free
+    0 sizeof@BigInt memset
+end
+
+func bigintfree ptr@BigInt : in
+    if dup NULL = then drop return end
+    dup bigint_clear free
+end
+
+func __big_digits__ int64 : ptr@char in
+    if dup 0 = then drop NULL ptr@char return end
+    1 calloc ptr@char
+    dup NULL != "bigint: allocation failed" assert_msg
+end
+
+func __big_length__ ptr@char int64 : int64 in
+    let digits n
+    while n 0 > do
+        if digits n 1 - char?? then break end
+        n 1 - let n
+    end
+    n
+end
+
+; Replace the old digits only after all input reads so the result may be an operand
+func __big_set__ ptr@char int64 bool ptr@BigInt : in
+    let digits n negative result
+    digits n __big_length__ let n
+    if n 0 = then
+        digits free
+        result bigint_clear
+        return
+    end
+
+    result BigInt.digits ?? free
+    result BigInt.digits digits !!
+    result BigInt.length n !!
+    result BigInt.negative negative !!
+end
+
+func bigint_parse string ptr@BigInt : in
+    let text result
+    text ?? '-' = let negative
+    if negative text ?? '+' = || then text 1 + let text end
+
+    text strlen let n
+    n 0 > "bigint: expected decimal digits" assert_msg
+    n __big_digits__ let digits
+    0 let i
+    while i n < do
+        text i char?? let c
+        c isdigit? "bigint: expected decimal digits" assert_msg
+        digits n 1 - i - c '0' - char$$
+        i 1 + let i
+    end
+    digits n negative result __big_set__
+end
+
+func bigint_set int64 ptr@BigInt : in
+    let value result
+    declare text char __STDIOSBPL_INT64_TEXT_SIZE__
+    value text itos10
+    text result bigint_parse
+end
+
+func bigint int64 : ptr@BigInt in
+    let value
+    1 sizeof@BigInt calloc ptr@BigInt let result
+    if result NULL != then value result bigint_set end
+    result
+end
+
+func bigintcpy ptr@BigInt ptr@BigInt : in
+    let dest src
+    src BigInt.length ?? let n
+    n __big_digits__ let digits
+    digits src BigInt.digits ?? n memcpy
+    digits n src BigInt.negative ?? dest __big_set__
+end
+
+func __big_cmp__ ptr@char int64 ptr@char int64 : int64 in
+    let x n y m
+    if n m < then -1 return end
+    if n m > then 1 return end
+
+    while n 0 > do
+        n 1 - let n
+        x n char?? y n char?? let a b
+        if a b < then -1 return end
+        if a b > then 1 return end
+    end
+    0
+end
+
+func bigintcmp ptr@BigInt ptr@BigInt : int64 in
+    let a b
+    a BigInt.negative ?? let negative
+    if negative b BigInt.negative ?? != then
+        if negative then -1 else 1 end return
+    end
+
+    a BigInt.digits ?? a BigInt.length ??
+    b BigInt.digits ?? b BigInt.length ?? __big_cmp__
+    if negative then negi64 end
+end
+
+; Subtract the smaller magnitude y from x in place.
+func __big_sub__ ptr@char int64 ptr@char int64 : int64 in
+    let x n y m
+    0 let borrow
+    0 let i
+
+    while i m < borrow || do
+        x i char?? int64 borrow - let digit
+        if i m < then digit y i char?? int64 - let digit end
+        digit 0 < let borrow
+        if borrow then digit 10 + let digit end
+        x i digit char char$$
+        i 1 + let i
+    end
+
+    x n __big_length__
+end
+
+func __big_add__ ptr@BigInt ptr@BigInt ptr@BigInt bool : in
+    let a b result subtract
+    a BigInt.digits ?? a BigInt.length ?? let x n
+    b BigInt.digits ?? b BigInt.length ?? let y m
+    a BigInt.negative ?? let negative
+    b BigInt.negative ?? subtract != let b_negative
+    negative b_negative != let opposite_signs
+
+    if x n y m __big_cmp__ 0 < then
+        y m x n let x n y m
+        b_negative let negative
+    end
+
+    n 1 + __big_digits__ let digits
+    if opposite_signs then
+        digits x n memcpy
+        digits n y m __big_sub__ let n
+    else
+        0 let carry
+        0 let i
+        while i n < do
+            x i char?? int64 carry + let sum
+            if i m < then sum y i char?? int64 + let sum end
+            digits i sum 10 % char char$$
+            sum 10 / let carry
+            i 1 + let i
+        end
+        digits n carry char char$$
+        n 1 + let n
+    end
+    digits n negative result __big_set__
+end
+
+func bigintadd ptr@BigInt ptr@BigInt ptr@BigInt : in
+    false __big_add__
+end
+
+func bigintsub ptr@BigInt ptr@BigInt ptr@BigInt : in
+    true __big_add__
+end
+
+func bigintmul ptr@BigInt ptr@BigInt ptr@BigInt : in
+    let a b result
+    a BigInt.digits ?? a BigInt.length ?? let x n
+    b BigInt.digits ?? b BigInt.length ?? let y m
+    if n 0 = m 0 = || then result bigint_clear return end
+
+    n m + __big_digits__ let digits
+    0 let i
+    while i n < do
+        digits i + let row
+        x i char?? int64 let factor
+        0 let carry
+        0 let j
+        while j m < do
+            factor y j char?? int64 * row j char?? int64 + carry + let product
+            row j product 10 % char char$$
+            product 10 / let carry
+            j 1 + let j
+        end
+        row m carry char char$$
+        i 1 + let i
+    end
+    digits n m + a BigInt.negative ?? b BigInt.negative ?? != result __big_set__
+end
+
+func bigintdivmod ptr@BigInt ptr@BigInt ptr@BigInt ptr@BigInt : in
+    let a b quotient remainder
+    a BigInt.digits ?? a BigInt.length ?? let x n
+    b BigInt.digits ?? b BigInt.length ?? let y m
+    m 0 > "bigint: division by zero" assert_msg
+    quotient remainder != "bigint: quotient and remainder must be distinct" assert_msg
+
+    n __big_digits__ let q
+    n __big_digits__ let r
+    0 let length
+    n let i
+    while i 0 > do
+        i 1 - let i
+        r 1 + r length memmove
+        r x i char?? !!
+        r length 1 + __big_length__ let length
+
+        0 let digit
+        while r length y m __big_cmp__ 0 >= do
+            r length y m __big_sub__ let length
+            digit 1 + let digit
+        end
+        q i digit char char$$
+    end
+
+    a BigInt.negative ?? let negative
+    q n negative b BigInt.negative ?? != quotient __big_set__
+    r length negative remainder __big_set__
+end
+
+func bigintdiv ptr@BigInt ptr@BigInt ptr@BigInt : in
+    var remainder BigInt
+    remainder bigintdivmod
+    remainder bigint_clear
+end
+
+func bigintmod ptr@BigInt ptr@BigInt ptr@BigInt : in
+    var quotient BigInt
+    quotient swap bigintdivmod
+    quotient bigint_clear
+end
+
+func printbigint ptr@BigInt : in
+    let a
+    if a BigInt.negative ?? then '-' putchar end
+    a BigInt.length ?? let i
+    if i 0 = then '0' putchar return end
+
+    while i 0 > do
+        i 1 - let i
+        a BigInt.digits ?? i char?? '0' + putchar
+    end
+end
+
+func putbigint ptr@BigInt : in
+    printbigint '\n' putchar
+end

@@ -17,7 +17,7 @@ make
 On a fresh checkout, `make` builds the compiler in three steps.
 
 1. NASM and `ld` assemble and link [bootstrap/linux-x86_64.asm](bootstrap/linux-x86_64.asm), a snapshot of the compiler's assembly, into `build/seed`.
-2. The seed compiles [src/main.sbpl](src/main.sbpl) into `build/stage1`. Make moves this executable to `./sbpl`.
+2. The seed compiles [src/sbpl.sbpl](src/sbpl.sbpl) into `build/stage1`. Make moves this executable to `./sbpl`.
 3. `./sbpl` compiles the same source into `build/stage2` and saves the generated assembly in `build/stage2.asm`.
 
 Once `./sbpl` exists, `make` skips the first two steps. After editing the compiler, run `make` and try your changes with `build/stage2`. Run `make install` when you're ready to replace `./sbpl`.

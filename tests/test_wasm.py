@@ -200,13 +200,13 @@ guard ?? print
     assert wasm("-r", source.name).stdout == b"120\n42\n99\n"
 
 
-@pytest.mark.parametrize("entry", ["web_main", "main"])
+@pytest.mark.parametrize("entry", ["web_main", "sbpl"])
 def test_wasm_interpreter(entry, wasm, tmp_path):
     root = SHARED.parents[1]
     shutil.copytree(root / "std", tmp_path / "std")
     wasm("--output", "sbpl.wasm", root / "src" / f"{entry}.sbpl")
     args = ["wasmtime", "run", "--dir=.", "sbpl.wasm"]
-    if entry == "main":
+    if entry == "sbpl":
         args += ["-s", "--interpret", "main.sbpl", "--"]
     else:
         args += ["main.sbpl"]

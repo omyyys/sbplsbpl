@@ -219,7 +219,7 @@ def test_invalid_output(compiler, tmp_path):
 @pytest.mark.native
 def test_bootstrap(compiler, tmp_path):
     (tmp_path / "std").symlink_to(ROOT / "std", target_is_directory=True)
-    source = ROOT / "src" / "main.sbpl"
+    source = ROOT / "src" / "sbpl.sbpl"
     stage2 = tmp_path / "stage2"
     stage3 = tmp_path / "stage3"
     for driver, output in [(compiler, stage2), (stage2, stage3)]:

@@ -17,14 +17,14 @@ endif
 bootstrap: bootstrap/linux-x86_64.asm | build/std
 	nasm -felf64 -o build/seed.o $<
 	ld -o build/seed build/seed.o
-	build/seed -o build/stage1 src/main.sbpl
+	build/seed -o build/stage1 src/sbpl.sbpl
 	$(call promote,build/stage1)
 
 build/stage2 build/stage2.asm &: sbpl $(SOURCES) | build/std
-	./sbpl --keep-asm -o build/stage2 src/main.sbpl
+	./sbpl --keep-asm -o build/stage2 src/sbpl.sbpl
 
 verify: all
-	build/stage2 --keep-asm -o build/stage3 src/main.sbpl
+	build/stage2 --keep-asm -o build/stage3 src/sbpl.sbpl
 	cmp build/stage2.asm build/stage3.asm
 
 test: all

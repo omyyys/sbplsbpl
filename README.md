@@ -78,11 +78,20 @@ The interpreter uses the same parser and type checker and runs the program direc
 | `-s`, `--silent` | Suppress compiler and interpreter status messages. |
 | `--keep-asm` | Keep the assembly file (`.asm` or `.wat`) after compilation. By default it is discarded. |
 | `--interpret` | Run the program in the interpreter. |
-| `--unsafe` | Disable many type checks during native compilation. Some checks, including those for dereferencing opaque pointers, still apply. |
+| `--unsafe` | Skip type validation when compiling for either target. Some checks, including those for dereferencing opaque pointers, still apply. |
 
-Pass exactly one source file. In interpreter mode, put program arguments after `--`, as in `./sbpl --interpret program.sbpl -- one two`. You cannot combine `--interpret` with `--output`, `--run`, or `--unsafe`. Both the compiler and interpreter prefix status messages with `sbpl:`. Use `--silent` to suppress them.
+Pass exactly one source file. In interpreter mode, put program arguments after `--`, as in `./sbpl --interpret program.sbpl -- one two`. You cannot combine `--interpret` with `--target`, `--output`, `--run`, or `--unsafe`. Both the compiler and interpreter prefix status messages with `sbpl:`. Use `--silent` to suppress them.
 
 For more programs, see [examples/](examples/) and [tests/shared/](tests/shared/).
+
+### Vim
+
+To try the [Vim syntax file](editor/sbpl.vim) from the repository root, open an SBPL file in Vim and run `:source editor/sbpl.vim`. To enable highlighting automatically, copy `editor/sbpl.vim` to `~/.vim/syntax/sbpl.vim` and add these lines to `~/.vimrc`.
+
+```vim
+syntax enable
+autocmd BufRead,BufNewFile *.sbpl setfiletype sbpl
+```
 
 ## SBPL basics
 
@@ -102,9 +111,27 @@ end
 
 ### Values, types, and operators
 
-The core types are `int64`, `float64`, `char`, and pointers written `ptr@T`, including nested forms such as `ptr@ptr@char`. `ptr@any` is an opaque pointer type. Cast it to a concrete pointer type before dereferencing it. String literals are null-terminated character arrays and evaluate to character pointers. [std/prelude.sbpl](std/prelude.sbpl) defines `bool` (`int64`), `string` (`ptr@char`), `true`, `false`, and `NULL`.
+Integer literals have type `int64`. Each integer occupies one 64-bit stack slot. Its type determines how many bytes it occupies in memory, including in arrays and struct fields.
 
-Arithmetic (`+`, `-`, `*`, `/`, `%`), comparisons (`=`, `!=`, `<`, `<=`, `>`, `>=`), bitwise operations (`&`, `|`, `~`, `<<`, `>>`), and logical operations (`!`, `&&`, `||`) use postfix notation. Arithmetic and comparisons work with supported `int64` or `float64` operands. `%` and the bitwise operators operate on integers. `int64`, `float64`, `char`, and `ptr@T` are also used as casts.
+| Bytes | Signed | Unsigned |
+| --- | --- | --- |
+| 1 | `int8` | `uint8` |
+| 2 | `int16` | `uint16` |
+| 4 | `int32` | `uint32` |
+| 8 | `int64` | `uint64` |
+
+Write a type after a value to cast it. Narrowing keeps the low bits. Widening extends the sign of a signed value and fills with zeros for an unsigned value. Use matching integer types for arithmetic and comparisons. Addition, subtraction, and multiplication wrap at the operand width.
+
+```sbpl
+255 uint8 int8 print        ; -1
+255 uint8 1 uint8 + print   ; 0
+255 uint8 int64 1 + print   ; 256
+-1 uint32 print             ; 4294967295
+```
+
+Integers and `float64` support arithmetic (`+`, `-`, `*`, `/`) and comparisons (`=`, `!=`, `<`, `<=`, `>`, `>=`). Integers also support remainder (`%`) and bitwise operations (`&`, `|`, `~`, `<<`, `>>`). A shift count can be an `int64` or have the same type as the value being shifted. Right shift fills with zeros, even for signed values. Comparisons and logical operations (`!`, `&&`, `||`) return `0` or `1` as an `int64`.
+
+`char` is a distinct one-byte type. String literals are null-terminated character arrays and evaluate to `ptr@char`. Pointers use the form `ptr@T` and can nest, as in `ptr@ptr@char`. Cast an opaque `ptr@any` to a concrete pointer type before dereferencing it. To convert a pointer or `float64` to a smaller integer, cast to `int64` first. [std/prelude.sbpl](std/prelude.sbpl) defines `bool` (`int64`), `string` (`ptr@char`), `true`, `false`, and `NULL`.
 
 Common stack operators are `dup` (duplicate the top value), `drop` (discard it), `swap` (exchange the top two), `over` (copy the second value to the top), and `reach` (move the third value to the top). The built-in `print` prints an integer followed by a newline. The library provides other output functions.
 
@@ -122,7 +149,19 @@ x print          ; 10
 
 `var name T` reserves one object of type `T`. `declare name T count` reserves an array of `count` such objects. Referencing either name pushes its address (`ptr@T`). The count must be positive. It can be a compile-time postfix integer expression using `+`, `-`, `*`, `/`, and constants expanded by `define`.
 
-`??` reads through a typed pointer and `!!` stores a value through it. The standard prelude provides indexed helpers such as `int64??`, `int64$$`, `char??`, and `char$$`.
+`??` reads a value of the pointed-to type. `!!` takes an address followed by a value of that type and stores the value. Adding an `int64` to a typed pointer advances it by that many elements. Subtracting two pointers gives a distance in bytes.
+
+```sbpl
+include "prelude.sbpl"
+
+declare fds int32 2
+fds 1 + -1 int32 !!
+fds 1 + ?? print      ; -1
+fds 1 + fds - print   ; 4
+sizeof(int32) print   ; 4
+```
+
+The standard prelude provides size constants such as `sizeof(int32)` and indexed helpers such as `int64??`, `int64$$`, `char??`, and `char$$`.
 
 ```sbpl
 include "prelude.sbpl"
@@ -224,16 +263,35 @@ The standard library is written in SBPL. `include` looks first in the directory 
 
 | Module | Contents |
 | --- | --- |
-| [`linux.sbpl`](std/linux.sbpl) | Wrappers for Linux system calls (I/O, processes, memory, time). |
+| [`linux.sbpl`](std/linux.sbpl) | Linux x86-64 system call numbers (`SYS_*`) and wrappers (`sys_*`). |
 | [`prelude.sbpl`](std/prelude.sbpl) | Common aliases and constants, typed memory access, character predicates, process and time helpers. |
 | [`string.sbpl`](std/string.sbpl) | Memory and string operations, searching, copying, and integer conversion with `stoi`, `try_stoi`, and `itos`. |
 | [`stdio.sbpl`](std/stdio.sbpl) | Character, line, and byte I/O, plus printing integers, floats, and strings. |
 | [`assert.sbpl`](std/assert.sbpl) | Runtime checks with `assert` and `assert_msg`. |
 | [`malloc.sbpl`](std/malloc.sbpl) | `malloc`, `calloc`, `realloc`, `free`, and heap inspection with `malloc_validate` and `malloc_stats`. |
+| [`buffer.sbpl`](std/buffer.sbpl) | Growable byte buffers with a trailing null byte. |
+| [`array.sbpl`](std/array.sbpl) | Growable arrays of fixed-size elements with bounds-checked access. |
 | [`math.sbpl`](std/math.sbpl) | Mathematical constants and functions, including trigonometry, powers, and logarithms. |
 | [`random.sbpl`](std/random.sbpl) | Seeded pseudorandom integers and floating-point values. |
+| [`extras/bigint.sbpl`](std/extras/bigint.sbpl) | Signed arbitrary-precision integers, decimal input and output, arithmetic, and comparisons. |
 | [`extras/complex.sbpl`](std/extras/complex.sbpl) | Complex numbers, arithmetic, conjugates, magnitudes, and exponentials. |
 | [`extras/linalg.sbpl`](std/extras/linalg.sbpl) | Matrices, including products, determinants, inverses, linear systems, QR decomposition, and symmetric eigenvalues. |
+
+### Linux system calls
+
+Use a wrapper such as `sys_write` or pass the system call number followed by its arguments to `__syscall0__` through `__syscall6__`. The built-ins return the raw `int64` result. Some wrappers, such as `sys_mmap`, cast it to `ptr@any`. Native availability depends on the Linux kernel. The interpreter and WebAssembly implement a subset and return `-38` (`-ENOSYS`) for unsupported calls.
+
+Use fixed-width fields to match Linux data structures. For example, `sys_poll` expects a pointer to an array of records with this layout.
+
+```sbpl
+struct PollFd in
+    fd int32
+    events int16
+    revents int16
+end
+
+sizeof@PollFd print   ; 8
+```
 
 ### Assertions
 
@@ -266,7 +324,23 @@ if ok then value print end
 
 ### Extras
 
-Include modules in [std/extras/](std/extras/) with the `extras/` prefix. Use `complex_set` to set the real and imaginary parts of an existing `Complex` value. The `complex` function allocates a new value on the heap and returns `NULL` on failure. Release a heap-allocated value with `free`.
+Include modules in [std/extras/](std/extras/) with the `extras/` prefix.
+
+Use `bigint_parse` for a decimal string or `bigint_set` for an `int64`. The arithmetic aliases `b+`, `b-`, `b*`, and `b/` take two inputs followed by a destination, which can be either input. The comparisons `b=`, `b!=`, `b<`, `b<=`, `b>`, and `b>=` take two inputs and return a boolean. Use `bigint_clear` to release the digits of a `var` and `bigintfree` to release a heap value allocated by `bigint`.
+
+```sbpl
+include "extras/bigint.sbpl"
+
+var n BigInt
+"99999999999999999999" n bigint_parse
+1 bigint let one
+n one n b+
+if n one b> then n putbigint end   ; 100000000000000000000
+n bigint_clear
+one bigintfree
+```
+
+Use `complex_set` to set the real and imaginary parts of an existing `Complex` value. The `complex` function allocates a new value on the heap and returns `NULL` on failure. Release a heap-allocated value with `free`.
 
 ```sbpl
 include "extras/complex.sbpl"

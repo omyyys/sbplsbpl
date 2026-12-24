@@ -1,5 +1,6 @@
 include "malloc.sbpl"
 include "types.sbpl"
+include "assert.sbpl"
 
 define MEMORY_BASE 4294967296
 define PAGE_SIZE 4096
@@ -215,6 +216,7 @@ end
 
 func init_arguments string int64 : in
     let file first
+    first 1 >= first argc <= && "invalid guest argument offset" assert_msg
     argc first - 1 + let n
     ; Reuse the slot before the guest arguments for argv[0].
     argv first + 1 - let args

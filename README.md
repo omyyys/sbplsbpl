@@ -192,20 +192,61 @@ The standard library uses these preprocessing directives for type aliases, const
 
 ## Standard library
 
-`include` looks first in the directory of the including file, then in `std/` next to the compiler executable.
+The standard library is written in SBPL. `include` looks first in the directory of the including file, then in [std/](std/) next to the compiler executable. Modules include their own dependencies, so `include "stdio.sbpl"` also loads `string.sbpl` and `prelude.sbpl`.
 
 | Module | Contents |
 | --- | --- |
 | [`linux.sbpl`](std/linux.sbpl) | Wrappers for Linux system calls (I/O, processes, memory, time). |
 | [`prelude.sbpl`](std/prelude.sbpl) | Common aliases and constants, typed memory access, character predicates, process and time helpers. |
-| [`string.sbpl`](std/string.sbpl) | Memory and C-style string operations, searching, copying, and integer conversion. |
-| [`stdio.sbpl`](std/stdio.sbpl) | Console/file I/O and printing integers, floats, characters, and strings. |
-| [`malloc.sbpl`](std/malloc.sbpl) | `malloc`, `calloc`, `realloc`, and `free` |
+| [`string.sbpl`](std/string.sbpl) | Memory and string operations, searching, copying, and integer conversion with `stoi`, `try_stoi`, and `itos`. |
+| [`stdio.sbpl`](std/stdio.sbpl) | Character, line, and byte I/O, plus printing integers, floats, and strings. |
+| [`assert.sbpl`](std/assert.sbpl) | Runtime checks with `assert` and `assert_msg`. |
+| [`malloc.sbpl`](std/malloc.sbpl) | `malloc`, `calloc`, `realloc`, `free`, and heap inspection with `malloc_validate` and `malloc_stats`. |
 | [`math.sbpl`](std/math.sbpl) | Mathematical constants and functions, including trigonometry, powers, and logarithms. |
 | [`random.sbpl`](std/random.sbpl) | Seeded pseudorandom integers and floating-point values. |
-| [`complex.sbpl`](std/complex.sbpl) | Heap-allocated complex values and arithmetic. |
+| [`extras/complex.sbpl`](std/extras/complex.sbpl) | Complex numbers, arithmetic, conjugates, magnitudes, and exponentials. |
 
-The standard library is written in SBPL. Higher-level modules include their own dependencies. For example, including `stdio.sbpl` also brings in `string.sbpl` and `prelude.sbpl`.
+### Assertions
+
+Use `assert` to check a condition or `assert_msg` to explain a failure. Both consume their arguments and leave earlier stack values untouched. A nonzero condition succeeds silently. On zero, the assertion writes `error: assertion failed` to standard error, appends the supplied message if present, and exits with status 1. Assertions still run with `--unsafe`.
+
+```sbpl
+include "assert.sbpl"
+
+2 3 + 5 = assert
+42 let size
+size 0 > "size must be positive" assert_msg
+```
+
+### Integer conversion
+
+Use `try_stoi` when you want to handle invalid input. It leaves the integer followed by a success flag on the stack. Malformed or out-of-range input produces `0 false`. The simpler `stoi` reports the error and exits.
+
+```sbpl
+include "string.sbpl"
+
+"42" try_stoi let value ok
+if ok then value print end
+```
+
+### Reading input
+
+`getc` reads one character from a file descriptor. `getchar` reads from standard input. Both return `'\0'` on EOF or a read error.
+
+`fd buf capacity fgets` reads up to one line. A positive capacity includes space for the null terminator. The returned length excludes the newline. If the buffer fills, the remaining input stays available for the next read. `buf capacity gets` reads from standard input, discards the rest of a truncated line, and leaves no result on the stack.
+
+### Extras
+
+Include modules in [std/extras/](std/extras/) with the `extras/` prefix. Use `complex_set` to set the real and imaginary parts of an existing `Complex` value. The `complex` function allocates a new value on the heap and returns `NULL` on failure. Release a heap-allocated value with `free`.
+
+```sbpl
+include "extras/complex.sbpl"
+include "assert.sbpl"
+
+var z Complex
+3.0 4.0 z complex_set
+z cabs 5.0 = "expected magnitude 5" assert_msg
+```
 
 ## Tests
 
@@ -216,13 +257,13 @@ python3 -m pip install -r requirements-dev.txt
 make test
 ```
 
-Use `python3 -m pytest -m native` or `python3 -m pytest -m interpreter` to run one backend, or `python3 -m pytest -k struct` to focus on structs.
+Use `python3 -m pytest -m native`, `python3 -m pytest -m interpreter`, or `python3 -m pytest -m wasm` to run one backend, or `python3 -m pytest -k struct` to focus on structs.
 
 | Fixture directory | Backends | Expected result |
 | --- | --- | --- |
-| `tests/shared/` | Native and interpreter | Exact stdout in a matching `.txt` file |
+| `tests/shared/` | Native, interpreter, and Wasm when `wat2wasm` and Wasmtime are available | Exact stdout in a matching `.txt` file |
 | `tests/errors/lexer/`, `tests/errors/parser/`, `tests/errors/typecheck/`, `tests/errors/runtime/` | Interpreter | Exact diagnostic in a matching `.err` file and optional stdout in a `.txt` file |
 
-To add a case, place a `.sbpl` program and its expected result in the same directory with the same base name. In `.err` files, omit the filename and start with the line and column. Include any additional diagnostic lines.
+To add a case, place a `.sbpl` program and its expected result in the same directory with the same base name. For checks that produce no output, use assertions and an empty `.txt` file as in [the allocator test](tests/shared/allocator.sbpl). In `.err` files, omit the filename and start with the line and column. Include any additional diagnostic lines.
 
 Run `python3 -m pytest --update-golden` to regenerate shared `.txt` files from the interpreter. The native tests compare their output against those files. The command leaves `.err` files unchanged. Review the changes before committing.

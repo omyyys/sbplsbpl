@@ -1,4 +1,5 @@
 include "memory.sbpl"
+include "assert.sbpl"
 
 func float_op ptr@float64 char : in
     let slot op
@@ -16,7 +17,10 @@ func float_op ptr@float64 char : in
         elif op '<' = then a b <
         elif op OP_LE = then a b <=
         elif op '>' = then a b >
-        else a b >= end !!
+        else
+            op OP_GE = "unknown floating-point operation" assert_msg
+            a b >=
+        end !!
     end
 end
 
@@ -42,6 +46,7 @@ func binary_op int64 int64 ptr@Instruction : int64 in
     if op OP_SHL = then a b << return end
     if op OP_SHR = then a b >> return end
 
+    op '/' = op '%' = || "unknown integer operation" assert_msg
     if b 0 = then
         if op '%' = then "remainder by zero" else "division by zero" end
 
@@ -188,6 +193,7 @@ func interpret int64 ptr@Instruction ptr@int64 ptr@Binding : in
             fn Function.start ?? let i
 
         elif op OP_RETURN = then
+            frame frames > "return without a caller" assert_msg
             frame Frame.caller ?? let i
             frame Frame.first_block ?? release_locals
             frame Frame.locals ?? free

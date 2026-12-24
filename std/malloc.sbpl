@@ -1,4 +1,5 @@
 include "stdio.sbpl"
+include "assert.sbpl"
 
 define MALLOC_CHUNK_SIZE 65536
 define MALLOC_ALIGNMENT sizeof(ptr)
@@ -110,8 +111,9 @@ end
 
 func __malloc_use__ ptr@Malloc_Block int64 ptr@ptr@Malloc_Block : ptr@any in
     let b size link
-    b Malloc_Block.next b !!
     b Malloc_Block.size ?? size - let spare
+    spare 0 >= "allocator selected an undersized block" assert_msg
+    b Malloc_Block.next b !!
 
     if spare sizeof@Malloc_Block MALLOC_MIN_PAYLOAD + >= then
         b Malloc_Block.size size !!

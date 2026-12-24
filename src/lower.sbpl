@@ -1,4 +1,5 @@
 include "types.sbpl"
+include "assert.sbpl"
 
 func lowering_error ptr@Instruction string : in
     swap lowering_diagnostic eputs 1 exit
@@ -541,6 +542,7 @@ func lower_body int64 ptr@Instruction ptr@Branch ptr@Binding int64 : int64 in
         elif op loop_jump? then
             branches branch ins enclosing_loop let loop
             loop Branch.boundary ?? let finish
+            code finish + Instruction.op ?? OP_LOOP = "loop jump has no matching loop end" assert_msg
             ins Instruction.value if op OP_BREAK = then finish else code finish + Instruction.value ?? end !!
             loop bindings head stack ins op loop_path
             TERMINATED let stack
@@ -643,4 +645,6 @@ func lower_program int64 ptr@Instruction ptr@Branch ptr@Binding : in
         count code branches bindings i lower_body drop
         i 1 + let i
     end
+
+    join_count ?? 0 = "unresolved binding joins after lowering" assert_msg
 end

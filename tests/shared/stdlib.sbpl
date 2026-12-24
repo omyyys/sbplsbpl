@@ -3,25 +3,27 @@ include "assert.sbpl"
 include "extras/complex.sbpl"
 
 var z Complex
-3.0 4.0 z complex_into
-z cabs 5.0 = assert
+3.0 4.0 z complex_set
+z cabs 5.0 = "magnitude of 3 + 4i" assert_msg
 
-0.0 sqrt 0.0 = print
-1.0 -0.0 sqrt / 0.0 < print
-9.0 sqrt 3.0 = print
-1.0 ln 0.0 = print
+0.0 sqrt 0.0 = "sqrt of zero" assert_msg
+1.0 -0.0 sqrt / 0.0 < "sqrt preserves negative zero" assert_msg
+9.0 sqrt 3.0 = "sqrt of nine" assert_msg
+1.0 ln 0.0 = "ln of one" assert_msg
 1.0 0.0 / let inf
-inf ln inf = inf sqrt inf = && print
+inf ln inf = "ln of infinity" assert_msg
+inf sqrt inf = "sqrt of infinity" assert_msg
+PI_2 negf64 sin -1.0 = "sine of -pi/2" assert_msg
 
 -9223372036854775808 puti64
 -9223372036854775808 printi64 '\n' putchar
-10752 wait_exit_code print
-131071 wait_exit_code print
+10752 wait_exit_code 42 = "exit status" assert_msg
+131071 wait_exit_code 255 = "exit status mask" assert_msg
 
-"\t+42 \r\n" stoi print
-"-9223372036854775808" stoi print
-"9223372036854775807" stoi print
-"0" try_stoi print print
+"\t+42 \r\n" stoi 42 = "signed number with whitespace" assert_msg
+"-9223372036854775808" stoi -9223372036854775808 = "minimum int64" assert_msg
+"9223372036854775807" stoi 9223372036854775807 = "maximum int64" assert_msg
+"0" try_stoi assert 0 = "parsed zero" assert_msg
 9223372036854775808 print
 
 func reject string : in

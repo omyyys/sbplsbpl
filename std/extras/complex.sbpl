@@ -12,7 +12,7 @@ define c* cmul
 define c*s cscale
 define c/ cdiv
 
-func complex_into float64 float64 ptr@Complex : in
+func complex_set float64 float64 ptr@Complex : in
     let x y c
 
     c Complex.real x !!
@@ -27,7 +27,7 @@ func complex float64 float64 : ptr@Complex in
     sizeof@Complex malloc ptr@Complex let c
     if c NULL = then c return end
 
-    x y c complex_into
+    x y c complex_set
     c
 end
 
@@ -54,7 +54,7 @@ func cadd ptr@Complex ptr@Complex ptr@Complex : in
 
     x1 x2 +
     y1 y2 +
-    result complex_into
+    result complex_set
 end
 
 func csub ptr@Complex ptr@Complex ptr@Complex : in
@@ -64,7 +64,7 @@ func csub ptr@Complex ptr@Complex ptr@Complex : in
 
     x1 x2 -
     y1 y2 -
-    result complex_into
+    result complex_set
 end
 
 func cmul ptr@Complex ptr@Complex ptr@Complex : in
@@ -74,7 +74,7 @@ func cmul ptr@Complex ptr@Complex ptr@Complex : in
 
     x1 x2 * y1 y2 * -
     x1 y2 * y1 x2 * +
-    result complex_into
+    result complex_set
 end
 
 func cscale ptr@Complex float64 ptr@Complex : in
@@ -82,7 +82,7 @@ func cscale ptr@Complex float64 ptr@Complex : in
     uncomplex let x y
 
     x scalar * y scalar *
-    result complex_into
+    result complex_set
 end
 
 func cdiv ptr@Complex ptr@Complex ptr@Complex : in
@@ -93,7 +93,7 @@ func cdiv ptr@Complex ptr@Complex ptr@Complex : in
     x1 y1 * x2 y2 * +
     x2 y1 * x1 y2 * -
 
-    result complex_into
+    result complex_set
 
     result 1.0 y1 y1 * y2 y2 * + /
     result cscale
@@ -108,7 +108,7 @@ func cconj ptr@Complex ptr@Complex : in
     let result
     uncomplex let x y
 
-    x y negf64 result complex_into
+    x y negf64 result complex_set
 end
 
 func cexp ptr@Complex ptr@Complex : in
@@ -118,7 +118,7 @@ func cexp ptr@Complex ptr@Complex : in
     y cos x exp *
     y sin x exp *
 
-    result complex_into
+    result complex_set
 end
 
 func printcomplex ptr@Complex : in

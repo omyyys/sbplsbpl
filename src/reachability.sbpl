@@ -1,4 +1,5 @@
 include "types.sbpl"
+include "assert.sbpl"
 
 define LIVE 1 char
 define JUMP_TARGET 2 char
@@ -48,6 +49,7 @@ func mark_reachable int64 ptr@Instruction : in
 
             elif op OP_THEN = op OP_DO = || op unconditional_jump? || then
                 value 1 + let target
+                target 0 >= target count <= && "jump target outside program" assert_msg
                 target visit_instruction
                 reachable target + JUMP_TARGET !!
                 if op OP_THEN = op OP_DO = || then i 1 + visit_instruction end

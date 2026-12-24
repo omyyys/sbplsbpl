@@ -53,4 +53,4 @@ full 0 realloc NULL = "zero resize" assert_msg
 NULL 8 realloc let fresh
 fresh NULL != "resize null pointer" assert_msg
 fresh free
-malloc_validate print
+malloc_validate "heap after all frees" assert_msg

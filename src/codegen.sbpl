@@ -1,4 +1,5 @@
 include "reachability.sbpl"
+include "assert.sbpl"
 
 var asm_fd int64
 
@@ -23,6 +24,7 @@ func emit string : in
     if asm_failed ?? then return end
     text strlen let n
     if asm_used ?? n + LIMIT > then
+        n LIMIT <= "assembly fragment exceeds output buffer" assert_msg
         flush_asm
         if asm_failed ?? then return end
     end

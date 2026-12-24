@@ -1,5 +1,6 @@
 include "prelude.sbpl"
 include "stdio.sbpl"
+include "assert.sbpl"
 
 define MATH_TAYLOR_SERIES_MAX_TERM 20
 define MATH_HERON_TERMS 20
@@ -179,9 +180,9 @@ func __sincos_approx__ float64 : float64 float64 in
     if q 0 = then s c return end
     if q 1 = then c s negf64 return end
     if q 2 = then s negf64 c negf64 return end
-    if q 3 = then c negf64 s return end
-    
-    0.0 0.0
+
+    q 3 = "invalid trigonometric quadrant" assert_msg
+    c negf64 s
 end
 
 func sin float64 : float64 in

@@ -40,6 +40,80 @@ row col matdot 32.0 = "dot product" assert_msg
 row A EPS mateq? ! "different shapes are not equal" assert_msg
 row row 1.0 matscale_new 0.0 mateq? "zero tolerance" assert_msg
 
+[ 0.0 2.0 1.0
+  1.0 1.0 0.0
+  2.0 0.0 3.0 ] 3 3 mat let M
+[ 7.0 3.0 11.0 ] 3 1 mat let y
+
+M matdet -8.0 - absf64 EPS <= "determinant with row swaps" assert_msg
+M matrank 3 = "full rank" assert_msg
+M M matinv_new matmul_new 3 matident "inverse" check
+M y matsolve_new [ 1.0 2.0 3.0 ] 3 1 mat "solution" check
+M 5 matpow_new M M matmul_new dup matcpy_new matmul_new M matmul_new "power" check
+M 0 matpow_new 3 matident "zeroth power" check
+
+M matcpy_new let N
+N N matinv "invertible" assert_msg
+N M matmul_new 3 matident "in-place inverse" check
+N 1e-200 N matscale
+N N matinv "inverse of small entries" assert_msg
+
+[ 1.0 2.0 3.0
+  4.0 5.0 6.0
+  7.0 8.0 9.0 ] 3 3 mat let S
+S matrank 2 = "rank of a singular matrix" assert_msg
+S N matinv ! "singular despite rounding" assert_msg
+S y y matsolve ! "no unique solution" assert_msg
+A matrank 2 = "rank of a wide matrix" assert_msg
+2 3 matrix matrank 0 = "rank of zero" assert_msg
+
+[ 0.7 0.7 -0.9 -0.9 -0.9 -0.6 ] 3 2 mat
+[ 0.9 0.9 0.6 0.1 -0.1 -0.7 ] 2 3 mat
+matmul_new let noisy
+noisy matrank 2 = "rank with rounding noise" assert_msg
+noisy noisy matinv ! "singular with rounding noise" assert_msg
+
+2 2 matrix matdet 0.0 = "determinant of zero" assert_msg
+
+func check_qr ptr@Matrix string : in
+    let m name
+    m matqr_new let Q R
+    Q R matmul_new m matcpy_new name check
+
+    Q mattrans_new let Qt
+    Q Qt matmul_new Q Matrix.rows ?? matident name check
+    Qt free Q free
+
+    1 let i
+    while i R Matrix.rows ?? < do
+        0 let j
+        while j i < j R Matrix.cols ?? < && do
+            R i j mat?? 0.0 = name assert_msg
+            j 1 + let j
+        end
+        i 1 + let i
+    end
+    R free
+end
+
+M "square QR" check_qr
+A "wide QR" check_qr
+B "tall QR" check_qr
+S "singular QR" check_qr
+
+[ 2.0  -1.0  0.0
+  -1.0 2.0   -1.0
+  0.0  -1.0  2.0 ] 3 3 mat let T
+T mateig_new let values vectors
+values [ 2.0 2.0 sqrt - 2.0 2.0 2.0 sqrt + ] 3 1 mat "eigenvalues" check
+
+T vectors matmul_new let TV
+vectors mattrans_new let Vt
+Vt TV matmul_new let diagonal
+diagonal mattrace 6.0 - absf64 EPS <= "eigenvector scaling" assert_msg
+diagonal 0 2 mat?? absf64 EPS <= "eigenvectors diagonalise" assert_msg
+diagonal 2 2 mat?? 2.0 2.0 sqrt + - absf64 EPS <= "eigenvector order" assert_msg
+
 ; The literal reuses its storage, each matrix keeps its own copy
 declare saved ptr@Matrix 3
 0 let i

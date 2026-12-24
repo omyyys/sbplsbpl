@@ -97,6 +97,10 @@ def test_system_status(compiler, tmp_path, backend):
     ("extras/linalg", "2 3 matrix 3 2 matrix matadd_new drop", b"assertion failed: matadd: incompatible shapes"),
     ("extras/linalg", "2 3 matrix dup matmul_new drop", b"assertion failed: matmul: incompatible shapes"),
     ("extras/linalg", "2 matident dup dup matmul", b"assertion failed: matmul: result cannot be an operand"),
+    ("extras/linalg", "2 2 matrix matinv_new drop", b"assertion failed: matinv: matrix is singular"),
+    ("extras/linalg", "2 3 matrix matdet drop", b"assertion failed: matdet: matrix must be square"),
+    ("extras/linalg", "[ 1.0 2.0 3.0 4.0 ] 2 2 mat mateig_new drop drop",
+     b"assertion failed: mateig: matrix must be symmetric"),
 ])
 def test_stdlib_error(library, expression, error, compiler, tmp_path, backend):
     source = tmp_path / "error.sbpl"

@@ -24,6 +24,13 @@ func print_type int64 : in
     end
 
     if kind struct_type? then kind layout_for Layout.name ??
+    elif kind TYPE_INT8 = then "int8"
+    elif kind TYPE_INT16 = then "int16"
+    elif kind TYPE_INT32 = then "int32"
+    elif kind TYPE_UINT8 = then "uint8"
+    elif kind TYPE_UINT16 = then "uint16"
+    elif kind TYPE_UINT32 = then "uint32"
+    elif kind TYPE_UINT64 = then "uint64"
     elif kind TYPE_FLOAT64 = then "float64"
     elif kind TYPE_CHAR = then "char"
     elif kind TYPE_ANY = then "any"
@@ -76,6 +83,13 @@ func print_constructor int64 : in
 
     if kind struct_type? then
         "TStruct \"" eprints kind layout_for Layout.name ?? eprints "\""
+    elif kind TYPE_INT8 = then "TInt8"
+    elif kind TYPE_INT16 = then "TInt16"
+    elif kind TYPE_INT32 = then "TInt32"
+    elif kind TYPE_UINT8 = then "TUInt8"
+    elif kind TYPE_UINT16 = then "TUInt16"
+    elif kind TYPE_UINT32 = then "TUInt32"
+    elif kind TYPE_UINT64 = then "TUInt64"
     elif kind TYPE_FLOAT64 = then "TFloat64"
     elif kind TYPE_CHAR = then "TChar"
     elif kind TYPE_ANY = then "TAny"
@@ -160,14 +174,18 @@ end
 
 func require_inputs ptr@Instruction int64 int64 : in
     let ins stack needed
-    if ins Instruction.op ?? OP_SYSCALL = then ins Instruction.value ?? else 0 end let any_count
+    ins Instruction.op ?? let op
+    if op OP_SYSCALL = then ins Instruction.value ?? else 0 end let any_count
+    if ins integer_kind then ins integer_kind else TYPE_INT64 end let kind
     declare expected int64 MAX_SYSCALL_ARGS 1 +
     declare actual int64 MAX_SYSCALL_ARGS 1 +
     true let matches
     0 let i
 
     while i needed < do
-        expected i + if i any_count < then TYPE_ANY else TYPE_INT64 end !!
+        expected i + if i any_count < then TYPE_ANY
+        elif i 0 = op OP_SHL = op OP_SHR = || && stack top_type TYPE_INT64 = && then TYPE_INT64
+        else kind end !!
         actual i + stack top_type !!
         if expected i + ?? stack top_type compatible? ! then false let matches end
         stack pop_type let stack
@@ -364,9 +382,11 @@ func validate_instruction ptr@TypeCheck : in
             ins "float64 cast requires int64 on stack" type_error
         end
 
-    elif op CAST_CHAR = then
-        if stack top_type TYPE_INT64 != stack top_type TYPE_CHAR != && then
-            ins "char cast requires int64 on stack" type_error
+    elif op CAST_FIXED = then
+        stack top_type let kind
+        if kind TYPE_INT64 != kind TYPE_CHAR != && kind fixed_integer? ! && then
+            ins Instruction.pos "type error" diagnostic
+            ins write_name " cast requires an integer or char on stack" eputs 1 exit
         end
 
     elif op CAST_PTR = then

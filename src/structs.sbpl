@@ -34,7 +34,14 @@ func layout_for int64 : ptr@Layout in TYPE_STRUCT - layouts + end
 func type_size int64 : int64 in
     let kind
     if kind struct_type? then kind layout_for Layout.size ?? return end
-    if kind TYPE_CHAR = kind TYPE_ANY = || then 1 else 8 end
+    if kind TYPE_INT8 = kind TYPE_UINT8 = || kind TYPE_CHAR = || kind TYPE_ANY = || then 1
+    elif kind TYPE_INT16 = kind TYPE_UINT16 = || then 2
+    elif kind TYPE_INT32 = kind TYPE_UINT32 = || then 4
+    else 8 end
+end
+
+func integer_bits int64 : int64 in
+    if dup 0 = then drop 64 else type_size 8 * end
 end
 
 func find_struct string int64 : int64 in

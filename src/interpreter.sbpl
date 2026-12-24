@@ -24,7 +24,27 @@ func float_op ptr@float64 char : in
     end
 end
 
-func binary_op int64 int64 ptr@Instruction : int64 in
+func extend_integer int64 int64 : int64 in
+    let value kind
+    kind integer_bits let bits
+    if bits 64 = then value return end
+    1 bits << let limit
+    value limit 1 - & let value
+    if kind signed_small? value limit 2 / >= && then value limit - else value end
+end
+
+; Halve the dividend to fit signed division, then correct by at most one.
+func unsigned_divmod int64 int64 : int64 int64 in
+    let a b
+    if b 0 < then
+        if a 0 < a b >= && then 1 a b - else 0 a end return
+    end
+    a 1 >> b / 2 * let q
+    a q b * - let r
+    if r 0 < r b >= || then q 1 + r b - else q r end
+end
+
+func binary_value int64 int64 ptr@Instruction : int64 in
     let a b ins
     ins Instruction.op ?? let op
 
@@ -35,6 +55,10 @@ func binary_op int64 int64 ptr@Instruction : int64 in
     if op '*' = then a b * return end
     if op '=' = then a b = return end
     if op OP_NE = then a b != return end
+    if ins integer_kind TYPE_UINT64 = op comparison? && then
+        a __SBPL_OVERFLOW__ + let a
+        b __SBPL_OVERFLOW__ + let b
+    end
     if op '<' = then a b < return end
     if op OP_LE = then a b <= return end
     if op '>' = then a b > return end
@@ -43,8 +67,13 @@ func binary_op int64 int64 ptr@Instruction : int64 in
     if op OP_OR = then a b || return end
     if op '&' = then a b & return end
     if op '|' = then a b | return end
-    if op OP_SHL = then a b << return end
-    if op OP_SHR = then a b >> return end
+    if op OP_SHL = op OP_SHR = || then
+        ins integer_kind integer_bits let bits
+        b bits 1 - & let b
+        if op OP_SHL = then a b << return end
+        if bits 64 < then a 1 bits << 1 - & let a end
+        a b >> return
+    end
 
     op '/' = op '%' = || "unknown integer operation" assert_msg
     if b 0 = then
@@ -53,11 +82,21 @@ func binary_op int64 int64 ptr@Instruction : int64 in
         ins Instruction.pos swap runtime_error
     end
 
+    if ins integer_kind TYPE_UINT64 = then
+        a b unsigned_divmod
+        if op '/' = then drop else swap drop end return
+    end
+
     if a __SBPL_OVERFLOW__ = b -1 = && then
         ins Instruction.pos "signed division overflow" runtime_error
     end
 
     if op '/' = then a b / else a b % end
+end
+
+func binary_op int64 int64 ptr@Instruction : int64 in
+    let ins
+    ins binary_value ins integer_kind extend_integer
 end
 
 func store_elements int64 ptr@int64 int64 int64 : in
@@ -270,8 +309,8 @@ func interpret int64 ptr@Instruction ptr@int64 ptr@Binding : in
             sp 1 - let sp
             sp 1 - ptr@float64 ins Instruction.value ?? char float_op
 
-        elif op CAST_CHAR = then
-            sp 1 - dup ?? 255 & !!
+        elif op CAST_FIXED = then
+            sp 1 - dup ?? ins integer_kind extend_integer !!
 
         elif op OP_FIELD = then
             sp 1 - dup ?? ins Instruction.value ?? + !!
@@ -279,13 +318,23 @@ func interpret int64 ptr@Instruction ptr@int64 ptr@Binding : in
         elif op OP_READ = then
             sp 1 - let slot
             slot ?? ins memory_address let p
-            slot if ins Instruction.value ?? 8 = then p ptr@int64 ?? else p ?? int64 end !!
+            ins Instruction.value ?? let width
+            if width 8 = then slot p ptr@int64 ?? !!
+            elif width 1 = then slot p ?? int64 ins integer_kind extend_integer !!
+            else
+                slot 0 !!
+                slot p width memcpy
+                slot dup ?? ins integer_kind extend_integer !!
+            end
 
         elif op OP_WRITE = then
             sp 2 - let sp
             sp ?? ins memory_address let p
             sp 1 + ?? let value
-            if ins Instruction.value ?? 8 = then p ptr@int64 value !! else p value char !! end
+            ins Instruction.value ?? let width
+            if width 8 = then p ptr@int64 value !!
+            elif width 1 = then p value char !!
+            else p sp 1 + width memcpy end
 
         elif op STORE_ARRAY = then
             ins 1 + Instruction.value ?? let n
@@ -324,13 +373,18 @@ func interpret int64 ptr@Instruction ptr@int64 ptr@Binding : in
             sp 1 - dup ?? ! !!
 
         elif op '~' = then
-            sp 1 - dup ?? ~ !!
+            sp 1 - dup ?? ~ ins integer_kind extend_integer !!
 
         elif op OP_END != op OP_WHILE != && op OP_NOP != && then
             sp 1 - let sp
 
             if op PRINT_INT = then
-                if STDOUT guest_fd? then sp ?? print end
+                if STDOUT guest_fd? then
+                    if ins integer_kind TYPE_UINT64 = sp ?? 0 < && then
+                        sp ?? 10 unsigned_divmod let q r
+                        q printi64 '0' r + putchar '\n' putchar
+                    else sp ?? print end
+                end
 
             else
                 sp 1 - dup ?? sp ?? ins binary_op !!

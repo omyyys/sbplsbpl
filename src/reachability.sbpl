@@ -9,6 +9,7 @@ declare worklist int64 LIMIT 1 +
 declare stack_depths int64 LIMIT 1 +
 var work_size int64
 var needs_print bool
+var needs_unsigned_print bool
 var needs_args bool
 
 define STACK_SLOT_LIMIT 1000
@@ -52,7 +53,7 @@ func stack_effect ptr@Instruction : int64 int64 in
     elif op OP_ARGC = op OP_ARGV = || op OP_ENVP = || then 0 1
 
     elif "~!" op strcontains? op OP_READ = || op OP_FIELD = || then 1 1
-    elif op CAST_CHAR = op CAST_FLOAT = || op FLOAT_TO_INT = || then 1 1
+    elif op CAST_FIXED = op CAST_FLOAT = || op FLOAT_TO_INT = || then 1 1
 
     else 2 1 end
 end
@@ -108,7 +109,9 @@ func mark_reachable int64 ptr@Instruction : in
                 if op OP_CALL = then
                     functions value + let fn
                     fn Function.start ?? 1 + fn Function.arity ?? visit_instruction
-                elif op PRINT_INT = then needs_print true !!
+                elif op PRINT_INT = then
+                    needs_print true !!
+                    if ins integer_kind TYPE_UINT64 = then needs_unsigned_print true !! end
                 elif op OP_ARGC = op OP_ARGV = || op OP_ENVP = || then needs_args true !! end
                 i 1 + depth visit_instruction
             end

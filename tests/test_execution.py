@@ -178,6 +178,19 @@ var now Timespec
 1 now sys_clock_gettime 0 = assert
 now Timespec.tv_nsec ?? 1000000000 < assert
 
+struct PollFd in fd int32 events int16 revents int16 end
+var watch PollFd
+declare fds int32 2
+fds 0 sys_pipe2 0 = assert
+watch PollFd.fd fds ?? !!
+watch PollFd.events 1 int16 !!
+watch 1 0 sys_poll 0 = assert
+fds 1 + ?? int64 "x" 1 sys_write 1 = assert
+watch 1 0 sys_poll 1 = assert
+watch PollFd.revents ?? 1 int16 = assert
+fds ?? int64 sys_close 0 = assert
+fds 1 + ?? int64 sys_close 0 = assert
+
 "missing" O_RDONLY 0 sys_open -2 = assert
 "input" O_RDONLY 0 sys_open let fd
 fd 0 >= assert

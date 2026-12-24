@@ -1,0 +1,2 @@
+declare bytes char 3
+bytes ptr@int32 ??

@@ -48,12 +48,21 @@ func indexed string int64 string : in
     prefix emit n number suffix line
 end
 
-func emit_print : in
-    "__print_int__:" line
+func emit_print_setup : in
     "    sub rsp, 32" line
     "    lea rsi, [rsp+31]" line
     "    mov byte [rsi], 10" line
     "    mov rax, rdi" line
+end
+
+func emit_print : in
+    if needs_unsigned_print ?? then
+        "__print_uint__:" line
+        emit_print_setup
+        "    xor edi, edi\n    jmp __print_int__.digits" line
+    end
+    "__print_int__:" line
+    emit_print_setup
     "    test rax, rax" line
     "    jns .digits" line
     "    neg rax" line
@@ -147,18 +156,20 @@ end
 func emit_binary ptr@Instruction : in
     let ins
     ins Instruction.op ?? let op
+    ins integer_kind let kind
     2 require_operands
     if ins fold_binary then return end
 
     if op OFFSET_PTR = op REVERSE_OFFSET_PTR = || then
         ins Instruction.value ?? op REVERSE_OFFSET_PTR = emit_offset
 
-    elif op comparison? then ins op emit_comparison
-    elif op OP_AND = op OP_OR = || then ins emit_logical
-    elif op OP_SHL = op OP_SHR = || then op emit_shift
-    elif op '/' = op '%' = || then op emit_division
+    elif op comparison? then ins op emit_comparison return
+    elif op OP_AND = op OP_OR = || then ins emit_logical return
+    elif op OP_SHL = op OP_SHR = || then op kind emit_shift
+    elif op '/' = op '%' = || then op kind TYPE_UINT64 = emit_division
     elif "+-*&|" op strcontains? then op emit_arithmetic
     else ins "codegen error" "unsupported operation: " identifier_error end
+    if kind then 1 operand kind integer_bits kind signed_small? emit_extension end
 end
 
 func emit_unary ptr@Instruction : in
@@ -168,7 +179,7 @@ func emit_unary ptr@Instruction : in
     1 operand let entry
 
     if op '!' = then ins emit_not return end
-    if op fold_cast then return end
+    if ins fold_cast then return end
 
     if op CAST_FLOAT = then
         entry load_register
@@ -182,21 +193,35 @@ func emit_unary ptr@Instruction : in
         "mov" "rax" push_result
 
     else
-        entry own_operand
-        if op CAST_CHAR = then "and" entry 255 emit_immediate
-        else "    not " emit entry emit_operand "" line end
+        if op '~' = then
+            entry own_operand
+            "    not " emit entry emit_operand "" line
+        end
+        ins integer_kind let kind
+        entry kind integer_bits kind signed_small? emit_extension
     end
 end
 
-func emit_read int64 : in
-    let width
+func emit_read int64 bool : in
+    let width signed
     1 require_operands
     1 operand let entry
     entry own_operand
     entry Operand.value ?? register_name let r
 
-    if width 1 = then "    movzx " else "    mov " end emit r emit
-    if width 1 = then ", byte [" else ", [" end emit r emit "]" line
+    if width 4 = signed ! && then
+        "    mov eax, [" emit r emit "]" line
+        "    mov " emit r emit ", rax" line
+        return
+    end
+    if width 8 = then "    mov "
+    elif width 4 = then "    movsxd "
+    elif signed then "    movsx "
+    else "    movzx " end emit r emit
+    if width 1 = then ", byte ["
+    elif width 2 = then ", word ["
+    elif width 4 = then ", dword ["
+    else ", [" end emit r emit "]" line
 end
 
 func emit_write int64 : in
@@ -206,9 +231,10 @@ func emit_write int64 : in
     address load_register
     address Operand.value ?? register_name let r
 
-    if width 1 = then
+    if width 8 < then
         source "rax" load_operand
-        "    mov [" emit r emit "], al" line
+        "    mov [" emit r emit
+        if width 1 = then "], al" elif width 2 = then "], ax" else "], eax" end line
     else
         source storable? let direct
         if direct ! then source "rax" load_operand end
@@ -225,7 +251,10 @@ func emit_array int64 int64 : in
     1 operand "rdi" load_operand
     "    sub r12, " n 8 * "\n    mov rsi, r12" indexed
 
-    if width 1 = then "    %rep " n "\n    lodsq\n    stosb\n    %endrep" indexed
+    if width 8 < then
+        "    %rep " n "\n    lodsq" indexed
+        if width 1 = then "    stosb" elif width 2 = then "    stosw" else "    stosd" end line
+        "    %endrep" line
     else "    mov ecx, " n "\n    rep movsq" indexed end
 end
 
@@ -261,7 +290,7 @@ func emit_operation ptr@Instruction : in
         1 flush_below
         1 operand "rdi" load_operand
         1 drop_operands
-        "    call __print_int__" line
+        if ins integer_kind TYPE_UINT64 = then "    call __print_uint__" else "    call __print_int__" end line
 
     elif op OP_THEN = op OP_DO = || then value 1 + emit_condition
 
@@ -282,14 +311,14 @@ func emit_operation ptr@Instruction : in
         3 operand 2 operand swap_operands
         2 operand 1 operand swap_operands
 
-    elif "~!" op strcontains? op CAST_CHAR = || op CAST_FLOAT = || op FLOAT_TO_INT = || then ins emit_unary
+    elif "~!" op strcontains? op CAST_FIXED = || op CAST_FLOAT = || op FLOAT_TO_INT = || then ins emit_unary
     elif op FLOAT_BINARY = then value char emit_float
 
     elif op OP_FIELD = then
         1 require_operands
         OPERAND_INT value push_operand
         '+' emit_arithmetic
-    elif op OP_READ = then value emit_read
+    elif op OP_READ = then value ins integer_kind signed_small? emit_read
     elif op OP_WRITE = then value emit_write
     elif op STORE_ARRAY = then value ins 1 + Instruction.value ?? emit_array
 

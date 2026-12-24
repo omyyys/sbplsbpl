@@ -27,7 +27,12 @@ func lower_binary ptr@Instruction int64 int64 : int64 in
     let ins a b
     ins Instruction.op ?? let op
 
-    if a TYPE_FLOAT64 = b TYPE_FLOAT64 = || then
+    if a fixed_integer? b fixed_integer? || then
+        if a b != then 0 return end
+        ins Instruction.integer a char !!
+        if op comparison? then TYPE_INT64 else a end return
+
+    elif a TYPE_FLOAT64 = b TYPE_FLOAT64 = || then
         if a b = then
             ins Instruction.op FLOAT_BINARY !!
             ins Instruction.value op int64 !!
@@ -170,9 +175,9 @@ func lower_instruction ptr@Instruction int64 ptr@Binding int64 : int64 in
 
         stack pop_type TYPE_FLOAT64 push_type return
 
-    elif op CAST_CHAR = then
+    elif op CAST_FIXED = then
         ins op stack 0 record_types
-        stack pop_type TYPE_CHAR push_type return
+        stack pop_type ins integer_kind stack origin push_value return
 
     elif op CAST_PTR = then
         ins op stack 0 record_types
@@ -187,6 +192,7 @@ func lower_instruction ptr@Instruction int64 ptr@Binding int64 : int64 in
         if kind TYPE_ANY = then ins "cannot dereference ptr@any (cast to a concrete ptr@T first)" lowering_error end
 
         ins Instruction.value kind type_size !!
+        if kind fixed_integer? then ins Instruction.integer kind char !! end
         stack pop_type kind push_type return
 
     elif op OP_WRITE = then
@@ -225,9 +231,17 @@ func lower_instruction ptr@Instruction int64 ptr@Binding int64 : int64 in
     elif op PRINT_INT = op '!' = || op '~' = || then 1
     else 2 end let needed
 
+    if op OP_SYSCALL != then
+        stack needed 1 - drop_types top_type let kind
+        if kind fixed_integer? then ins Instruction.integer kind char !! end
+    end
+
     ins op stack needed record_types
     stack needed drop_types let rest
     if op PRINT_INT = then rest return end
+    if ins integer_kind op '!' != && op OP_AND != && op OP_OR != && then
+        rest ins integer_kind push_type return
+    end
 
     rest TYPE_INT64 push_type
 end

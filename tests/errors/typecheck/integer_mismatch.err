@@ -1,0 +1,1 @@
+1:18: type error: arithmetic operator + type mismatch, got TInt32 and TUInt32

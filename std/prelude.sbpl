@@ -7,7 +7,14 @@ define false 0
 
 define NULL 0 ptr@any
 
+define sizeof(int8) 1
+define sizeof(int16) 2
+define sizeof(int32) 4
 define sizeof(int64) 8
+define sizeof(uint8) 1
+define sizeof(uint16) 2
+define sizeof(uint32) 4
+define sizeof(uint64) 8
 define sizeof(float64) 8
 define sizeof(ptr) 8
 define sizeof(char) 1

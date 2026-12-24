@@ -20,6 +20,7 @@ var operand_count int64
 
 ; the comparison left in the cpu flags for the next branch
 var branch_condition char
+var branch_unsigned bool
 
 func register_name int64 : string in
     let r
@@ -239,7 +240,7 @@ func fold_binary ptr@Instruction : bool in
 
     ; Leave faulty divisions in the program
     if op '/' = op '%' = || then
-        if b 0 = a __SBPL_OVERFLOW__ = b -1 = && || then false return end
+        if b 0 = a __SBPL_OVERFLOW__ = b -1 = && ins integer_kind TYPE_UINT64 != && || then false return end
     end
 
     1 drop_operands
@@ -261,16 +262,17 @@ func fold_float char : bool in
     true
 end
 
-func fold_cast char : bool in
-    let op
+func fold_cast ptr@Instruction : bool in
+    let ins
+    ins Instruction.op ?? let op
     1 operand let entry
     if entry OPERAND_INT operand_is? ! then false return end
 
     entry Operand.value ?? let value
     var bits float64
 
-    if op CAST_CHAR = then value 255 &
-    elif op '~' = then value ~
+    if op CAST_FIXED = then value ins integer_kind extend_integer
+    elif op '~' = then value ~ ins integer_kind extend_integer
     elif op CAST_FLOAT = then
         bits value float64 !!
         bits ptr@int64 ??
@@ -361,29 +363,44 @@ func emit_offset int64 bool : in
     '+' emit_arithmetic
 end
 
-func emit_shift char : in
-    let op
+func emit_extension ptr@Operand int64 bool : in
+    let entry bits signed
+    if bits 64 = then return end
+    entry own_operand
+    if signed ! bits 32 < && then
+        "and" entry 1 bits << 1 - emit_immediate
+    else
+        "shl" entry 64 bits - emit_immediate
+        if signed then "sar" else "shr" end entry 64 bits - emit_immediate
+    end
+end
+
+func emit_shift char int64 : in
+    let op kind
     2 operand 1 operand let a b
     if op OP_SHL = then "shl" else "shr" end let name
+    kind integer_bits let bits
+    if op OP_SHR = kind signed_small? && then a bits false emit_extension end
 
     if b OPERAND_INT operand_is? then
         a own_operand
-        name a b Operand.value ?? 63 & emit_immediate
+        name a b Operand.value ?? bits 1 - & emit_immediate
     else
         b "rcx" load_operand
+        if bits 64 < then "    and ecx, " bits 1 - "" indexed end
         a own_operand
         "    " emit name emit " " emit a emit_operand ", cl" line
     end
     1 drop_operands
 end
 
-func emit_division char : in
-    let op
+func emit_division char bool : in
+    let op unsigned
     2 operand 1 operand let a b
     -1 let shift
     if b OPERAND_INT operand_is? then b Operand.value ?? power_shift let shift end
 
-    if shift 0 >= shift 31 <= && then
+    if shift 0 >= shift 31 <= && unsigned ! && then
         a "rax" load_operand
         1 shift << 1 - let mask
 
@@ -399,15 +416,21 @@ func emit_division char : in
 
     if b OPERAND_SLOT operand_is? ! then b load_register end
     a "rax" load_operand
-    "    cqo\n    idiv " emit b emit_operand "" line
+    if unsigned then "    xor edx, edx\n    div " else "    cqo\n    idiv " end emit
+    b emit_operand "" line
     2 drop_operands
     "mov" if op '/' = then "rax" else "rdx" end push_result
 end
 
-func condition_code char : string in
-    let op
+func condition_code char bool : string in
+    let op unsigned
     if op '=' = then "e"
     elif op OP_NE = then "ne"
+    elif unsigned then
+        if op '<' = then "b"
+        elif op OP_LE = then "be"
+        elif op '>' = then "a"
+        else "ae" end
     elif op '<' = then "l"
     elif op OP_LE = then "le"
     elif op '>' = then "g"
@@ -467,9 +490,12 @@ func emit_comparison ptr@Instruction char : in
     "cmp" a b emit_pair
     2 drop_operands
 
-    if fused then branch_condition op !!
+    ins integer_kind TYPE_UINT64 = let unsigned
+    if fused then
+        branch_condition op !!
+        branch_unsigned unsigned !!
     else
-        "    set" emit op condition_code emit " al" line
+        "    set" emit op unsigned condition_code emit " al" line
         push_flag
     end
 end
@@ -531,7 +557,8 @@ func emit_condition int64 : in
     end
 
     branch_condition '\0' !!
-    "    j" emit op invert_comparison condition_code emit " L" target "" indexed
+    "    j" emit op invert_comparison branch_unsigned ?? condition_code emit " L" target "" indexed
+    branch_unsigned false !!
 end
 
 define CLEAR_LIMIT 128

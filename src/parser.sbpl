@@ -5,6 +5,34 @@ define TYPE_INT64 1
 define TYPE_CHAR 2
 define TYPE_ANY 3
 define TYPE_FLOAT64 4
+define TYPE_INT8 5
+define TYPE_INT16 6
+define TYPE_INT32 7
+define TYPE_UINT8 8
+define TYPE_UINT16 9
+define TYPE_UINT32 10
+define TYPE_UINT64 11
+
+func fixed_integer? int64 : bool in
+    dup TYPE_INT8 >= swap TYPE_UINT64 <= &&
+end
+
+func signed_small? int64 : bool in
+    dup TYPE_INT8 >= swap TYPE_INT32 <= &&
+end
+
+func fixed_type ptr@Token : int64 in
+    let tok
+    if tok "char" word_is? then TYPE_CHAR
+    elif tok "int8" word_is? then TYPE_INT8
+    elif tok "int16" word_is? then TYPE_INT16
+    elif tok "int32" word_is? then TYPE_INT32
+    elif tok "uint8" word_is? then TYPE_UINT8
+    elif tok "uint16" word_is? then TYPE_UINT16
+    elif tok "uint32" word_is? then TYPE_UINT32
+    elif tok "uint64" word_is? then TYPE_UINT64
+    else 0 end
+end
 
 ; The low 32 bits identify the base type, the high 32 count pointer layers.
 define POINTER_STEP 4294967296
@@ -38,7 +66,7 @@ define CAST_FLOAT 'K'
 define FLOAT_TO_INT 'x'
 define FLOAT_BINARY 'Q'
 define OP_NOP '0'
-define CAST_CHAR 'a'
+define CAST_FIXED 'a'
 define CAST_PTR 'v'
 define PRINT_INT 'p'
 define OP_DUP 'd'
@@ -66,11 +94,14 @@ define STORE_ARRAY 'S'
 struct Instruction in
     op char
     steps char
+    integer char    ; type ID for fixed-width operations, zero for ordinary stack words
     value int64
     word ptr@char
     length int64
     pos Position
 end
+
+func integer_kind ptr@Instruction : int64 in Instruction.integer ?? int64 end
 
 declare literals ptr@Instruction LIMIT
 
@@ -176,7 +207,7 @@ func parse_word ptr@Token : char in
     if tok "func" word_is? then OP_FUNC return end
     if tok "in" word_is? then OP_IN return end
     if tok "return" word_is? then OP_RETURN return end
-    if tok "char" word_is? then CAST_CHAR return end
+    if tok fixed_type then CAST_FIXED return end
     if tok "int64" word_is? then CAST_INT return end
     if tok "float64" word_is? then CAST_FLOAT return end
 
@@ -302,7 +333,8 @@ func parse_type ptr@Token : int64 in
     end
 
     if base "int64" word_is? then layers TYPE_INT64 + return end
-    if base "char" word_is? then layers TYPE_CHAR + return end
+    base fixed_type let kind
+    if kind then layers kind + return end
     if base "any" word_is? then layers TYPE_ANY + return end
     if base "float64" word_is? then layers TYPE_FLOAT64 + return end
 
@@ -577,6 +609,7 @@ func read_instruction ptr@Token ptr@Instruction : in
         else
             ins Instruction.op tok parse_word !!
             if ins Instruction.op ?? OP_SYSCALL = then ins Instruction.value tok syscall_arity !! end
+            if ins Instruction.op ?? CAST_FIXED = then ins Instruction.integer tok fixed_type char !! end
             if ins Instruction.op ?? CAST_PTR = then ins Instruction.value tok parse_type !! end
             if ins Instruction.op ?? OP_SIZEOF = then ins Instruction.value tok 7 struct_id !! end
         end

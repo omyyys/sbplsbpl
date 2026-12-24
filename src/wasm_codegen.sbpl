@@ -157,10 +157,10 @@ func wasm_stack : in
 end
 
 func wasm_print : in
-    "  (func $print (param $n i64)" line
+    "  (func $print (param $n i64) (param $signed i32)" line
     "    (local $p i32) (local $negative i32)" line
     "    i32.const 39 local.tee $p i32.const 10 i32.store8" line
-    "    local.get $n i64.const 0 i64.lt_s local.tee $negative if" line
+    "    local.get $n i64.const 0 i64.lt_s local.get $signed i32.and local.tee $negative if" line
     "      i64.const 0 local.get $n i64.sub local.set $n" line
     "    end" line
     "    loop" line
@@ -281,14 +281,28 @@ func wasm_float char : in
     end
 end
 
+func wasm_extend int64 : in
+    let kind
+    kind integer_bits let bits
+    if bits 64 = then return end
+    if kind signed_small? then
+        "    i64.extend" bits "_s" indexed
+    else
+        "    i64.const " 1 bits << 1 - " i64.and" indexed
+    end
+end
+
 func wasm_binary ptr@Instruction : in
     let ins
     ins Instruction.op ?? let op
+    ins integer_kind let kind
+    kind TYPE_UINT64 = let unsigned
     "    " emit
     if op OP_AND = op OP_OR = || then
         "local.set $b i64.const 0 i64.ne local.get $b i64.const 0 i64.ne " emit
         if op OP_AND = then "i32.and" else "i32.or" end emit
         " i64.extend_i32_u" emit
+    elif op '%' = unsigned && then "i64.rem_u" emit
     elif op '%' = then
         ; rem_s alone returns zero on signed division overflow.
         "local.set $b local.tee $a i64.const -9223372036854775808 i64.eq" line
@@ -299,23 +313,34 @@ func wasm_binary ptr@Instruction : in
     elif op comparison? then
         if op '=' = then "i64.eq"
         elif op OP_NE = then "i64.ne"
-        elif op '<' = then "i64.lt_s"
-        elif op '>' = then "i64.gt_s"
-        elif op OP_LE = then "i64.le_s"
-        else "i64.ge_s" end emit
+        elif op '<' = then "i64.lt"
+        elif op '>' = then "i64.gt"
+        elif op OP_LE = then "i64.le"
+        else "i64.ge" end emit
+        if op '=' != op OP_NE != && then
+            if unsigned then "_u" else "_s" end emit
+        end
         " i64.extend_i32_u" emit
     elif op OFFSET_PTR = then
         "i64.const " emit ins Instruction.value ?? number " i64.mul i64.add" emit
     elif op '+' = then "i64.add" emit
     elif op '-' = then "i64.sub" emit
     elif op '*' = then "i64.mul" emit
-    elif op '/' = then "i64.div_s" emit
+    elif op '/' = then if unsigned then "i64.div_u" else "i64.div_s" end emit
     elif op '&' = then "i64.and" emit
     elif op '|' = then "i64.or" emit
-    elif op OP_SHL = then "i64.shl" emit
-    elif op OP_SHR = then "i64.shr_u" emit
+    elif op OP_SHL = op OP_SHR = || then
+        kind integer_bits let bits
+        if bits 64 < then
+            "i64.const " emit bits 1 - number " i64.and " emit
+            if op OP_SHR = kind signed_small? && then
+                "local.set $b i64.const " emit 1 bits << 1 - number " i64.and local.get $b " emit
+            end
+        end
+        if op OP_SHL = then "i64.shl" else "i64.shr_u" end emit
     else ins "codegen error" "unsupported WebAssembly operation: " identifier_error end
     "" line
+    if op comparison? ! op OP_AND != && op OP_OR != && then kind wasm_extend end
 end
 
 include "wasm_runtime.sbpl"
@@ -324,6 +349,12 @@ func wasm_address : in
     "local.tee $a i64.const " WASM_STACK_END " i64.lt_u" indexed
     "    local.get $a i64.const " WASM_MEMORY_LIMIT " i64.ge_u i32.or if unreachable end" indexed
     "    local.get $a i32.wrap_i64 " emit
+end
+
+func wasm_store int64 : in
+    let width
+    "i64.store" emit
+    if width 8 < then width 8 * number end
 end
 
 func wasm_array int64 int64 : in
@@ -336,7 +367,7 @@ func wasm_array int64 int64 : in
         i 1 - let i
         1 wasm_operands
         "    local.set $b local.get $c i32.wrap_i64 local.get $b " emit
-        if width 1 = then "i64.store8" else "i64.store" end emit
+        width wasm_store
         " offset=" i width * "" indexed
     end
 
@@ -364,7 +395,7 @@ func wasm_operation ptr@Instruction : in
     elif op OP_ARGC = then "    global.get $argc" line
     elif op OP_ARGV = then "    global.get $argv" line
     elif op OP_ENVP = then "    global.get $envp" line
-    elif op PRINT_INT = then "    call $print" line
+    elif op PRINT_INT = then "    i32.const " ins integer_kind TYPE_UINT64 != " call $print" indexed
     elif op OP_SYSCALL = then value wasm_syscall
     elif op OP_DROP = then "    drop" line
     elif op OP_DUP = then "    local.tee $a local.get $a" line
@@ -373,7 +404,7 @@ func wasm_operation ptr@Instruction : in
     elif op OP_REACH = then
         "    local.set $c local.set $b local.set $a" line
         "    local.get $b local.get $c local.get $a" line
-    elif op CAST_CHAR = then "    i64.const 255 i64.and" line
+    elif op CAST_FIXED = then ins integer_kind wasm_extend
     elif op CAST_FLOAT = then "    f64.convert_i64_s i64.reinterpret_f64" line
     elif op FLOAT_TO_INT = then
         ; Match cvttsd2si for NaN and values outside the signed 64-bit range.
@@ -381,14 +412,19 @@ func wasm_operation ptr@Instruction : in
         "    if (result i64) local.get $a f64.reinterpret_i64 i64.trunc_f64_s" line
         "    else i64.const -9223372036854775808 end" line
     elif op FLOAT_BINARY = then value char wasm_float
-    elif op '~' = then "    i64.const -1 i64.xor" line
+    elif op '~' = then "    i64.const -1 i64.xor" line ins integer_kind wasm_extend
     elif op '!' = then "    i64.eqz i64.extend_i32_u" line
     elif op OP_READ = then
         "    " emit wasm_address
-        if value 1 = then "i64.load8_u" else "i64.load" end line
+        "i64.load" emit
+        if value 8 < then
+            value 8 * number
+            if ins integer_kind signed_small? then "_s" else "_u" end emit
+        end
+        "" line
     elif op OP_WRITE = then
         "    local.set $b " emit wasm_address "local.get $b " emit
-        if value 1 = then "i64.store8" else "i64.store" end line
+        value wasm_store "" line
     elif op OP_FIELD = then "    i64.const " value " i64.add" indexed
     elif op OP_NOP != then ins wasm_binary end
 

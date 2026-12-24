@@ -188,7 +188,10 @@ func memory_address int64 ptr@Instruction : ptr@char in
     if p NULL != then p return end
 
     ins Instruction.pos
-    if width 8 = then "invalid memory access (8 bytes)" else "invalid memory access (1 bytes)" end runtime_error
+    if width 8 = then "invalid memory access (8 bytes)"
+    elif width 4 = then "invalid memory access (4 bytes)"
+    elif width 2 = then "invalid memory access (2 bytes)"
+    else "invalid memory access (1 bytes)" end runtime_error
     NULL ptr@char
 end
 

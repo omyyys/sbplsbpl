@@ -2,7 +2,7 @@
 
 sbpl is a self-hosted compiler and interpreter for SBPL, a small, statically typed, stack-based programming language. Both are written in SBPL. The compiler generates NASM assembly for Linux x86-64 and uses NASM and GNU `ld` to produce a native executable without a C runtime. It can also target WebAssembly.
 
-> **Try SBPL in your browser:** [open the playground](https://omyyys.github.io/sbpl-playground/). There is nothing to install. Its source is in [omyyys/sbpl-playground](https://github.com/omyyys/sbpl-playground).
+> **Try SBPL in your browser:** [SBPL playground](https://omyyys.github.io/sbpl-playground/)
 
 SBPL uses postfix notation. Values go onto a data stack, and operators and function calls take their arguments from that stack. The language supports functions with declared stack effects, local and global bindings, typed pointers, arrays, structs, conditionals, loops, and a simple source preprocessor.
 

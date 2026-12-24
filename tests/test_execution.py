@@ -162,6 +162,43 @@ SYS_WRITE __syscall0__ print
 
 
 @pytest.mark.native
+def test_linux_syscalls(compiler, tmp_path):
+    (tmp_path / "input").write_bytes(b"\0" * 4096 + b"abcd")
+    source = tmp_path / "linux_calls.sbpl"
+    source.write_text('''include "assert.sbpl"
+
+sys_gettid sys_getpid = assert
+var now Timespec
+1 now sys_clock_gettime 0 = assert
+now Timespec.tv_nsec ?? 1000000000 < assert
+
+"missing" O_RDONLY 0 sys_open -2 = assert
+"input" O_RDONLY 0 sys_open let fd
+fd 0 >= assert
+fd sys_dup let copy
+copy 0 >= assert
+fd sys_close 0 = assert
+
+declare buf char 4
+copy buf 2 4097 sys_pread64 2 = assert
+buf "bc" 2 memeq? assert
+copy 0 1 sys_lseek 0 = assert
+
+[ buf int64 2 buf 2 + int64 2 ] drop let iov
+copy iov 2 4096 0 sys_preadv 4 = assert
+buf "abcd" 4 memeq? assert
+
+NULL 4096 1 2 copy 4096 sys_mmap let page
+page int64 0 > assert
+copy sys_close 0 = assert
+page "abcd" 4 memeq? assert
+page 4096 sys_munmap 0 = assert
+''')
+    subprocess.run([compiler, "-s", "--run", source.name], cwd=tmp_path,
+                   check=True, timeout=10)
+
+
+@pytest.mark.native
 def test_native_driver(compiler, tmp_path):
     source = tmp_path / "test 1.2.sbpl"
     source.write_text('include "linux.sbpl"\nvar c char\nc 321 !!\nc ?? int64 sys_exit drop\n')

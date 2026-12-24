@@ -6,28 +6,42 @@ SBPL uses postfix notation. Values go onto a data stack, and operators and funct
 
 ## Build the compiler
 
-On Linux x86-64, install GNU Make 4.3 or later, NASM, and GNU binutils (`ld`). The first build also needs GHC with the Haskell `split` package.
-
-Clone [hssbpl](https://github.com/omyyys/hssbpl) and sbpl side by side so the Makefile can find the Haskell compiler in `../hssbpl/`. If you already have that checkout, skip the first command.
+On Linux x86-64, install GNU Make 4.3 or later, NASM, and GNU binutils (`ld`). You can build sbpl from a single checkout without a previously installed SBPL compiler.
 
 ```sh
-git clone https://github.com/omyyys/hssbpl.git
-git clone https://github.com/omyyys/sbpl.git
-cd sbpl
+git clone https://github.com/omyyys/sbplsbpl.git
+cd sbplsbpl
 make
 ```
 
-On a fresh checkout, `make` builds the Haskell compiler and uses it to compile [src/main.sbpl](src/main.sbpl) into `./sbpl`. To build the next compiler, `make` then runs `./sbpl --keep-asm -o build/stage2 src/main.sbpl`. If your installed compiler predates `--keep-asm`, run `make bootstrap` once before running `make`.
+On a fresh checkout, `make` builds the compiler in three steps.
 
-After editing the compiler, use `make` to rebuild `build/stage2` and try your changes there. These targets manage the compiler in the repository root.
+1. NASM and `ld` assemble and link [bootstrap/linux-x86_64.asm](bootstrap/linux-x86_64.asm), a snapshot of the compiler's assembly, into `build/seed`.
+2. The seed compiles [src/main.sbpl](src/main.sbpl) into `build/stage1`. Make moves this executable to `./sbpl`.
+3. `./sbpl` compiles the same source into `build/stage2` and saves the generated assembly in `build/stage2.asm`.
+
+Once `./sbpl` exists, `make` skips the first two steps. After editing the compiler, run `make` and try your changes with `build/stage2`. Run `make install` when you're ready to replace `./sbpl`.
 
 | Command | Effect |
 | --- | --- |
 | `make verify` | Use stage 2 to build stage 3 and compare their assembly byte for byte. |
 | `make install` | Run verification, then replace `./sbpl` with stage 2. |
 | `make rollback` | Restore the previous compiler from `build/previous` if available. |
-| `make bootstrap` | Rebuild `./sbpl` with the Haskell compiler. |
+| `make bootstrap` | Rebuild `./sbpl` from the assembly seed and save any existing compiler as `build/previous`. |
 | `make wasm` | Build the playground interpreter as `build/sbpl.wasm`. |
+
+### Refresh the bootstrap seed
+
+Keep the existing seed as long as it can compile the current source. When adding a language feature, first implement and test it using syntax the seed understands. Refresh the seed before using the new feature in the compiler or the library files it includes.
+
+With the [test dependencies](#tests) installed, run these commands to save the verified stage 3 assembly and test the new seed.
+
+```sh
+make verify test &&
+    cp build/stage3.asm bootstrap/linux-x86_64.asm &&
+    make bootstrap &&
+    make verify test
+```
 
 ## Run a program
 
@@ -66,7 +80,7 @@ The interpreter uses the same parser and type checker and runs the program direc
 
 Pass exactly one source file. In interpreter mode, put program arguments after `--`, as in `./sbpl --interpret program.sbpl -- one two`. You cannot combine `--interpret` with `--output`, `--run`, or `--unsafe`. Both the compiler and interpreter prefix status messages with `sbpl:`. Use `--silent` to suppress them.
 
-For more programs, see [tests/shared/](tests/shared/) and the [hssbpl examples](https://github.com/omyyys/hssbpl/tree/main/examples).
+For more programs, see [examples/](examples/) and [tests/shared/](tests/shared/).
 
 ## SBPL basics
 
@@ -250,7 +264,7 @@ z cabs 5.0 = "expected magnitude 5" assert_msg
 
 ## Tests
 
-With Python 3 installed, run the following commands from the repository root. The suite uses `build/stage2` and compares selected results with `build/hssbpl`, so keep the sibling `hssbpl` checkout available.
+The suite runs `build/stage2` and checks its output against expected results stored in this repository. With Python 3 installed, run the following commands from the repository root.
 
 ```sh
 python3 -m pip install -r requirements-dev.txt

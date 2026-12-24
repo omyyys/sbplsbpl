@@ -121,18 +121,6 @@ def test_include_search(compiler, tmp_path):
     assert result.stderr == b""
 
 
-def test_rule110(compiler, tmp_path, backend):
-    source = ROOT.parent / "hssbpl" / "examples" / "rule110.sbpl"
-    reference = ROOT / "build" / "hssbpl"
-    args = ["--silent", "--interpret", source]
-    expected = subprocess.run([reference, *args], cwd=tmp_path, capture_output=True,
-                              timeout=10, check=True)
-    actual = subprocess.run([compiler, "--silent", *backend, source], cwd=tmp_path,
-                            capture_output=True, timeout=10, check=True)
-    assert actual.stdout == expected.stdout
-    assert actual.stderr == expected.stderr == b""
-
-
 @pytest.mark.interpreter
 def test_guest_write(compiler, tmp_path):
     source = tmp_path / "write.sbpl"
@@ -241,7 +229,7 @@ def test_bootstrap(compiler, tmp_path):
 
 
 @pytest.mark.interpreter
-@pytest.mark.parametrize("program", [
+@pytest.mark.parametrize("program, status, stdout, stderr", [
     pytest.param("""
         NULL sys_brk ptr@char let base
         base int64 print
@@ -255,7 +243,7 @@ def test_bootstrap(compiler, tmp_path):
         base 2 + ?? int64 print
         base 4096 + ?? int64 print
         base 268435457 + sys_brk base - print
-    """, id="heap"),
+    """, 0, b"1073741824\n65\n0\n0\n8192\n", b"", id="heap"),
     pytest.param("""
         declare buf char 4
         STDIN buf 5 sys_read print
@@ -274,7 +262,7 @@ def test_bootstrap(compiler, tmp_path):
         c fopenr print
         STDOUT sys_close drop
         123 print
-    """, id="descriptors"),
+    """, 0, b"-14\n4\n4\n0\n-9\n4\na\0bc4\n0\n-9\n-14\n", b"", id="descriptors"),
     pytest.param("""
         var stamp int64
         stamp sys_time stamp ?? = print
@@ -296,7 +284,7 @@ def test_bootstrap(compiler, tmp_path):
         pid status 0 usage sys_wait4 pid = print
         status ?? print
         279 exit
-    """, id="process"),
+    """, 23, b"1\n-22\n-14\n-14\n-14\n-14\ntwo words\n1\n-4294967296\n", b"", id="process"),
     pytest.param("""
         struct Item in value int64 end
         var item Item
@@ -304,21 +292,18 @@ def test_bootstrap(compiler, tmp_path):
             if 0 then 1 drop
             elif 1 then item 0 + Item.value ?? drop end
         end
-    """, id="steps"),
+    """, 1, b"", b"guest.sbpl:7:13: runtime error: step limit exceeded\n", id="steps"),
 ])
-def test_interpreter_parity(program, compiler, tmp_path):
+def test_interpreter_runtime(program, status, stdout, stderr, compiler, tmp_path):
     source = tmp_path / "guest.sbpl"
     source.write_text('include "stdio.sbpl"\n' + program)
 
-    def run(binary):
-        result = subprocess.run([binary, "--silent", "--interpret", source.name, "--", "two words"],
-                                cwd=tmp_path, env={"EXAMPLE": "value"}, input=b"a\0bc",
-                                capture_output=True, timeout=30)
-        return result.returncode, result.stdout, result.stderr
-
-    expected = run(ROOT / "build" / "hssbpl")
-    assert b"type error" not in expected[2]
-    assert run(compiler) == expected
+    result = subprocess.run([compiler, "--silent", "--interpret", source.name, "--", "two words"],
+                            cwd=tmp_path, env={"EXAMPLE": "value"}, input=b"a\0bc",
+                            capture_output=True, timeout=30)
+    assert result.returncode == status
+    assert result.stdout == stdout
+    assert result.stderr == stderr
 
 
 @pytest.mark.interpreter

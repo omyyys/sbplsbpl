@@ -13,8 +13,11 @@ ifeq ($(wildcard sbpl),)
 sbpl: bootstrap
 endif
 
-bootstrap: build/hssbpl
-	build/hssbpl --no-asm -o build/stage1 src/main.sbpl
+# Refresh the seed from build/stage3.asm after make verify and make test.
+bootstrap: bootstrap/linux-x86_64.asm | build/std
+	nasm -felf64 -o build/seed.o $<
+	ld -o build/seed build/seed.o
+	build/seed -o build/stage1 src/main.sbpl
 	$(call promote,build/stage1)
 
 build/stage2 build/stage2.asm &: sbpl $(SOURCES) | build/std
@@ -24,7 +27,7 @@ verify: all
 	build/stage2 --keep-asm -o build/stage3 src/main.sbpl
 	cmp build/stage2.asm build/stage3.asm
 
-test: all build/hssbpl
+test: all
 	pytest -q
 
 define promote
@@ -42,6 +45,3 @@ rollback:
 build/std:
 	mkdir -p build
 	ln -sfn ../std $@
-
-build/hssbpl: $(wildcard ../hssbpl/src/*.hs) | build/std
-	$(MAKE) -C ../hssbpl BUILD_DIR="$(CURDIR)/build"

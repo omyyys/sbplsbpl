@@ -1,13 +1,16 @@
+*
+!*.*
+!*/
+
 *.md
 !README.md
 
-/sbpl
 /build/
 
 .pytest_cache/
 __pycache__/
 
 sbpl_cloc.txt
-example*
+/example.sbpl
 
 *.wasm

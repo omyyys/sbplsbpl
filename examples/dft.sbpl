@@ -1,0 +1,105 @@
+include "extras/complex.sbpl"
+include "random.sbpl"
+
+func dft ptr@Complex ptr@Complex int64 : in
+    let inp out size
+
+    var sum Complex
+    var w Complex
+
+    0 let i
+    while i size < do
+        0.0 0.0 sum complex_set
+
+        0 let j
+        while j size < do
+            _2_PI negf64 i float64 * j float64 * size float64 / let angle
+            0.0 angle w complex_set
+            w w cexp
+
+            inp j complex?? let inp_j
+            inp_j w w c*
+
+            sum w sum c+
+
+            j 1 + let j
+        end
+
+        out i sum complex$$
+
+        i 1 + let i
+    end
+end
+
+func inverse_dft ptr@Complex ptr@Complex int64 : in
+    let out inp size
+
+    var sum Complex
+    var w Complex
+
+    0 let j
+    while j size < do
+        0.0 0.0 sum complex_set
+
+        0 let i
+        while i size < do
+            _2_PI j float64 * i float64 * size float64 / let angle
+            0.0 angle w complex_set
+            w w cexp
+
+            out i complex?? let out_i
+            out_i w w c*
+
+            sum w sum c+
+
+            i 1 + let i
+        end
+
+        sum 1.0 size float64 / sum c*s
+        inp j sum complex$$
+
+        j 1 + let j
+    end
+end
+
+func print_complex_list ptr@Complex int64 : in
+    let x size
+
+    0 let i
+    while i size < do
+        i printi64 ": " prints
+        x i complex?? putcomplex
+
+        i 1 + let i
+    end
+end
+
+define N 16
+
+declare x Complex N
+declare X Complex N
+declare xr Complex N
+
+10 srand ; deterministic but still random input
+
+; populate with random entries [0, 1]
+0 let i
+while i N < do
+    random random x i + complex_set
+    i 1 + let i
+end
+
+"x : " puts
+x N print_complex_list
+
+x X N dft
+
+'\n' putchar
+"dft(x) : " puts
+X N print_complex_list
+
+X xr N inverse_dft
+
+'\n' putchar
+"inv_dft(dft(x)) : " puts
+xr N print_complex_list

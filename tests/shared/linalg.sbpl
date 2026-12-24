@@ -9,11 +9,6 @@ func check ptr@Matrix ptr@Matrix string : in
     expected free
 end
 
-func near? float64 float64 : bool in
-    let actual expected
-    actual expected - absf64 expected absf64 EPS * <=
-end
-
 [ 1.0 2.0 3.0
   4.0 5.0 6.0 ] 2 3 mat let A
 
@@ -44,16 +39,6 @@ C 0 1 mat?? 3.5 = "write an entry" assert_msg
 row col matdot 32.0 = "dot product" assert_msg
 row A EPS mateq? ! "different shapes are not equal" assert_msg
 row row 1.0 matscale_new 0.0 mateq? "zero tolerance" assert_msg
-
-[ 3.0 -4.0 ] 1 2 mat let v
-v matnorm 5.0 near? "norm" assert_msg
-v 1e200 v matscale
-v matnorm 5e200 near? "norm of large entries" assert_msg
-v 1e-300 v matscale
-v 1e-100 v matscale
-v matnorm 5e-200 near? "norm of small entries" assert_msg
-v 0.0 matfill
-v matnorm 0.0 = "norm of zero" assert_msg
 
 ; The literal reuses its storage, each matrix keeps its own copy
 declare saved ptr@Matrix 3

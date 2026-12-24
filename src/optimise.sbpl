@@ -1,0 +1,550 @@
+include "types.sbpl"
+include "interpreter.sbpl"
+
+define OPERAND_INT 1
+define OPERAND_STRING 2
+define OPERAND_SLOT 3
+define OPERAND_REGISTER 4
+
+; Two spare registers let an instruction load its operands without spilling
+define OPERAND_LIMIT 6
+
+struct Operand in
+    kind int64
+    value int64
+end
+
+; The top of the data stack stays here until a label, jump, call or syscall
+declare operands Operand OPERAND_LIMIT
+var operand_count int64
+
+; the comparison left in the cpu flags for the next branch
+var branch_condition char
+
+func register_name int64 : string in
+    let r
+    if r 0 = then "r8"
+    elif r 1 = then "r9"
+    elif r 2 = then "r10"
+    elif r 3 = then "r11"
+    elif r 4 = then "r14"
+    elif r 5 = then "r15"
+    elif r 6 = then "rsi"
+    else "rdi" end
+end
+
+; depth 1 is the top of the stack
+func operand int64 : ptr@Operand in operands operand_count ?? + swap - end
+
+func operand_is? ptr@Operand int64 : bool in swap Operand.kind ?? = end
+
+func set_operand ptr@Operand int64 int64 : in
+    let entry kind value
+    entry Operand.kind kind !!
+    entry Operand.value value !!
+end
+
+func register_uses int64 : int64 in
+    let r
+    0 let uses
+    0 let i
+
+    while i operand_count ?? < do
+        operands i + let entry
+        if entry OPERAND_REGISTER operand_is? entry Operand.value ?? r = && then uses 1 + let uses end
+        i 1 + let i
+    end
+
+    uses
+end
+
+func free_register : int64 in
+    0 let r
+    while r register_uses do r 1 + let r end
+    r
+end
+
+func emit_operand ptr@Operand : in
+    let entry
+    entry Operand.value ?? let value
+
+    if entry OPERAND_REGISTER operand_is? then value register_name emit
+    elif entry OPERAND_SLOT operand_is? then "qword " emit bindings value emit_slot
+    else
+        if entry OPERAND_STRING operand_is? then "str_" emit end
+        value number
+    end
+end
+
+func load_operand ptr@Operand string : in
+    let entry dest
+    "    mov " emit dest emit ", " emit entry emit_operand "" line
+end
+
+func own_operand ptr@Operand : in
+    let entry
+    if entry OPERAND_REGISTER operand_is? then
+        if entry Operand.value ?? register_uses 1 = then return end
+    end
+
+    free_register let r
+    entry r register_name load_operand
+    entry OPERAND_REGISTER r set_operand
+end
+
+func load_register ptr@Operand : in
+    let entry
+    if entry OPERAND_REGISTER operand_is? ! then entry own_operand end
+end
+
+func immediate? int64 : bool in
+    let n
+    n -2147483648 >= n 2147483647 <= &&
+end
+
+func storable? ptr@Operand : bool in
+    let entry
+    entry OPERAND_REGISTER operand_is?
+    entry OPERAND_INT operand_is? entry Operand.value ?? immediate? && ||
+end
+
+func load_source ptr@Operand : in
+    let entry
+    if entry storable? entry OPERAND_SLOT operand_is? || ! then entry own_operand end
+end
+
+func load_float ptr@Operand string : in
+    let entry dest
+    if entry OPERAND_SLOT operand_is? ! then entry load_register end
+    "    movq " emit dest emit ", " emit entry emit_operand "" line
+end
+
+func flush_below int64 : in
+    let kept
+    operand_count ?? kept - let n
+    if n 0 <= then return end
+
+    0 let i
+    while i n < do
+        operands i + let entry
+        entry storable? let direct
+        if direct ! then entry "rax" load_operand end
+
+        "    mov qword [r12+" emit i 8 * number "], " emit
+        if direct then entry emit_operand else "rax" emit end
+        "" line
+        i 1 + let i
+    end
+
+    "    add r12, " n 8 * "" indexed
+    operands operands n + kept sizeof@Operand * memcpy
+    operand_count kept !!
+end
+
+func flush_operands : in 0 flush_below end
+
+func require_operands int64 : in
+    let n
+    n operand_count ?? - let missing
+    if missing 0 <= then return end
+
+    n let i
+    while i missing > do
+        i 1 - let i
+        operands i + operands i missing - + sizeof@Operand memcpy
+    end
+
+    while i do
+        i 1 - let i
+        operands i + 0 0 set_operand
+    end
+
+    operand_count n !!
+    "    sub r12, " missing 8 * "" indexed
+
+    while i missing < do
+        free_register let r
+        "    mov " emit r register_name emit ", [r12+" i 8 * "]" indexed
+        operands i + OPERAND_REGISTER r set_operand
+        i 1 + let i
+    end
+end
+
+func push_operand int64 int64 : in
+    let kind value
+    if operand_count ?? OPERAND_LIMIT = then OPERAND_LIMIT 1 - flush_below end
+
+    operand_count dup ?? 1 + !!
+    1 operand kind value set_operand
+end
+
+func copy_operand int64 : in
+    let depth
+    depth require_operands
+    depth operand let entry
+    entry Operand.kind ?? entry Operand.value ?? push_operand
+end
+
+func drop_operands int64 : in
+    let n
+    operand_count dup ?? n - !!
+end
+
+func swap_operands ptr@Operand ptr@Operand : in
+    let a b
+    a Operand.kind ?? a Operand.value ?? let kind value
+    a b Operand.kind ?? b Operand.value ?? set_operand
+    b kind value set_operand
+end
+
+func push_result string string : in
+    let move source
+    free_register let r
+    "    " emit move emit " " emit r register_name emit ", " emit source line
+    OPERAND_REGISTER r push_operand
+end
+
+func store_binding int64 : in
+    bindings swap resolve_slot let slot
+    1 require_operands
+
+    ; Pending copies still refer to the value before this binding
+    2 let depth
+    while depth operand_count ?? <= do
+        depth operand let entry
+        if entry OPERAND_SLOT operand_is? entry Operand.value ?? slot = && then entry own_operand end
+        depth 1 + let depth
+    end
+
+    1 operand let entry
+    entry storable? let direct
+    if direct ! then entry "rax" load_operand end
+
+    "    mov qword " emit bindings slot emit_slot ", " emit
+    if direct then entry emit_operand else "rax" emit end
+    "" line
+    1 drop_operands
+end
+
+func constants? : bool in
+    1 operand OPERAND_INT operand_is? 2 operand OPERAND_INT operand_is? &&
+end
+
+func fold_binary ptr@Instruction : bool in
+    let ins
+    if constants? ! then false return end
+
+    ins Instruction.op ?? let op
+    2 operand Operand.value ?? 1 operand Operand.value ?? let a b
+
+    ; Leave faulty divisions in the program
+    if op '/' = op '%' = || then
+        if b 0 = a __SBPL_OVERFLOW__ = b -1 = && || then false return end
+    end
+
+    1 drop_operands
+    1 operand OPERAND_INT a b ins binary_op set_operand
+    true
+end
+
+func fold_float char : bool in
+    let op
+    if constants? ! then false return end
+
+    declare values float64 2
+    values ptr@int64 2 operand Operand.value ?? !!
+    values 1 + ptr@int64 1 operand Operand.value ?? !!
+    values op float_op
+
+    1 drop_operands
+    1 operand OPERAND_INT values ptr@int64 ?? set_operand
+    true
+end
+
+func fold_cast char : bool in
+    let op
+    1 operand let entry
+    if entry OPERAND_INT operand_is? ! then false return end
+
+    entry Operand.value ?? let value
+    var bits float64
+
+    if op CAST_CHAR = then value 255 &
+    elif op '~' = then value ~
+    elif op CAST_FLOAT = then
+        bits value float64 !!
+        bits ptr@int64 ??
+    else
+        bits ptr@int64 value !!
+        bits ?? int64
+    end let value
+
+    entry OPERAND_INT value set_operand
+    true
+end
+
+func power_shift int64 : int64 in
+    let n
+    if n 0 <= n n 1 - & 0 != || then -1 return end
+
+    0 let shift
+    while n 1 > do
+        n 1 >> let n
+        shift 1 + let shift
+    end
+    shift
+end
+
+func emit_pair string ptr@Operand ptr@Operand : in
+    let op a b
+    "    " emit op emit " " emit a emit_operand ", " emit b emit_operand "" line
+end
+
+func emit_immediate string ptr@Operand int64 : in
+    let op entry value
+    "    " emit op emit " " emit entry emit_operand ", " value "" indexed
+end
+
+func scale_operand ptr@Operand int64 : in
+    let entry factor
+    if factor 1 = then return end
+
+    entry own_operand
+    factor power_shift let shift
+
+    if shift 0 >= then "shl" entry shift emit_immediate
+    elif factor immediate? then "imul" entry factor emit_immediate
+    else
+        "    mov rax, " factor "" indexed
+        "    imul " emit entry emit_operand ", rax" line
+    end
+end
+
+func emit_arithmetic char : in
+    let op
+    2 operand 1 operand let a b
+
+    if op '-' != a OPERAND_REGISTER operand_is? ! && then
+        if a OPERAND_INT operand_is? b OPERAND_REGISTER operand_is? || then a b swap_operands end
+    end
+
+    if b OPERAND_INT operand_is? then
+        b Operand.value ?? let value
+
+        if op '*' = then
+            a value scale_operand
+            1 drop_operands return
+        end
+
+        if value 0 = op '&' != && then 1 drop_operands return end
+    end
+
+    a own_operand
+    b load_source
+
+    if op '+' = then "add"
+    elif op '-' = then "sub"
+    elif op '*' = then "imul"
+    elif op '&' = then "and"
+    else "or" end a b emit_pair
+    1 drop_operands
+end
+
+func emit_offset int64 bool : in
+    let stride reversed
+    if reversed then 2 operand 1 operand swap_operands end
+    1 operand let index
+
+    if index OPERAND_INT operand_is? then
+        index OPERAND_INT index Operand.value ?? stride * set_operand
+    else index stride scale_operand end
+    '+' emit_arithmetic
+end
+
+func emit_shift char : in
+    let op
+    2 operand 1 operand let a b
+    if op OP_SHL = then "shl" else "shr" end let name
+
+    if b OPERAND_INT operand_is? then
+        a own_operand
+        name a b Operand.value ?? 63 & emit_immediate
+    else
+        b "rcx" load_operand
+        a own_operand
+        "    " emit name emit " " emit a emit_operand ", cl" line
+    end
+    1 drop_operands
+end
+
+func emit_division char : in
+    let op
+    2 operand 1 operand let a b
+    -1 let shift
+    if b OPERAND_INT operand_is? then b Operand.value ?? power_shift let shift end
+
+    if shift 0 >= shift 31 <= && then
+        a "rax" load_operand
+        1 shift << 1 - let mask
+
+        ; Bias negative dividends so that shifting rounds towards zero.
+        "    cqo\n    and rdx, " mask "" indexed
+        "    add rax, rdx" line
+
+        if op '/' = then "    sar rax, " shift "" indexed
+        else "    and rax, " mask "\n    sub rax, rdx" indexed end
+        2 drop_operands
+        "mov" "rax" push_result return
+    end
+
+    if b OPERAND_SLOT operand_is? ! then b load_register end
+    a "rax" load_operand
+    "    cqo\n    idiv " emit b emit_operand "" line
+    2 drop_operands
+    "mov" if op '/' = then "rax" else "rdx" end push_result
+end
+
+func condition_code char : string in
+    let op
+    if op '=' = then "e"
+    elif op OP_NE = then "ne"
+    elif op '<' = then "l"
+    elif op OP_LE = then "le"
+    elif op '>' = then "g"
+    else "ge" end
+end
+
+func invert_comparison char : char in
+    let op
+    if op '=' = then OP_NE
+    elif op OP_NE = then '='
+    elif op '<' = then OP_GE
+    elif op OP_LE = then '>'
+    elif op '>' = then OP_LE
+    else '<' end
+end
+
+func mirror_comparison char : char in
+    let op
+    if op '<' = then '>'
+    elif op OP_LE = then OP_GE
+    elif op '>' = then '<'
+    elif op OP_GE = then OP_LE
+    else op end
+end
+
+func branch_follows? ptr@Instruction : bool in
+    1 + Instruction.op ?? let op
+    op OP_THEN = op OP_DO = ||
+end
+
+func push_flag : in
+    free_register let r
+    "    movzx " emit r register_name emit ", al" line
+    OPERAND_REGISTER r push_operand
+end
+
+func emit_comparison ptr@Instruction char : in
+    let ins op
+
+    ; Flushing changes the flags, so it has to happen before the comparison
+    ins branch_follows? let fused
+    if fused then 2 flush_below end
+    2 operand 1 operand let a b
+
+    if a OPERAND_INT operand_is? then
+        a b swap_operands
+        op mirror_comparison let op
+    end
+
+    if a OPERAND_SLOT operand_is? ! b OPERAND_SLOT operand_is? || then a load_register end
+    b load_source
+    "cmp" a b emit_pair
+    2 drop_operands
+
+    if fused then branch_condition op !!
+    else
+        "    set" emit op condition_code emit " al" line
+        push_flag
+    end
+end
+
+func emit_zero_test ptr@Operand : in
+    let entry
+    if entry OPERAND_SLOT operand_is? then "cmp" entry 0 emit_immediate
+    else
+        entry load_register
+        "test" entry entry emit_pair
+    end
+end
+
+func emit_not ptr@Instruction : in
+    let ins
+    1 operand let entry
+
+    if entry OPERAND_INT operand_is? then
+        entry OPERAND_INT entry Operand.value ?? ! set_operand
+    else
+        OPERAND_INT 0 push_operand
+        ins '=' emit_comparison
+    end
+end
+
+func emit_logical ptr@Instruction : in
+    let ins
+    ins branch_follows? let fused
+    if fused then 2 flush_below end
+
+    2 operand emit_zero_test
+    "    setne al" line
+    1 operand emit_zero_test
+    "    setne bl" line
+    if ins Instruction.op ?? OP_AND = then "    and al, bl" else "    or al, bl" end line
+    2 drop_operands
+
+    if fused then branch_condition OP_NE !! else push_flag end
+end
+
+func emit_condition int64 : in
+    let target
+    branch_condition ?? let op
+
+    if op '\0' = then
+        1 require_operands
+        1 flush_below
+        1 operand let entry
+
+        if entry OPERAND_INT operand_is? then
+            1 drop_operands
+            if entry Operand.value ?? 0 = then "    jmp L" target "" indexed end
+            return
+        end
+
+        entry emit_zero_test
+        1 drop_operands
+        OP_NE let op
+    end
+
+    branch_condition '\0' !!
+    "    j" emit op invert_comparison condition_code emit " L" target "" indexed
+end
+
+define CLEAR_LIMIT 128
+
+func clear_frame int64 : in
+    let size
+
+    if size CLEAR_LIMIT > then
+        "    mov rdi, rsp\n    xor eax, eax" line
+        "    mov ecx, " size 8 / "" indexed
+        "    rep stosq" line
+        return
+    end
+
+    if size 16 >= then "    pxor xmm0, xmm0" line end
+    while size 16 >= do
+        "    movups [rbp-" size "], xmm0" indexed
+        size 16 - let size
+    end
+    if size then "    mov qword [rbp-8], 0" line end
+end

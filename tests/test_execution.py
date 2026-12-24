@@ -1,6 +1,7 @@
 import os
 from pathlib import Path
 import shutil
+import signal
 import subprocess
 
 import pytest
@@ -165,6 +166,17 @@ def test_native_driver(compiler, tmp_path):
     assert failed.returncode != 0
     assert set(tmp_path.iterdir()) == {source, binary, asm}
     assert subprocess.run([binary], timeout=10).returncode == 65
+
+
+@pytest.mark.native
+@pytest.mark.parametrize("expression", ["1 0 /", "1 0 %", "-9223372036854775808 -1 /"])
+def test_constant_division_faults(expression, compiler, tmp_path):
+    source = tmp_path / "fault.sbpl"
+    source.write_text(f"{expression} print\n")
+    subprocess.run([compiler, "-s", source.name], cwd=tmp_path, check=True, timeout=10)
+    result = subprocess.run([source.with_suffix("")], capture_output=True, timeout=10)
+    assert result.returncode == -signal.SIGFPE
+    assert result.stdout == b""
 
 
 @pytest.mark.native

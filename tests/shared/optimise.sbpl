@@ -1,0 +1,48 @@
+define N 6
+
+; Constant and runtime operands must agree, including negative dividends.
+-17 let n
+n 1 / print n 1 % print
+n 8 / print n 8 % print
+-17 8 / print -17 8 % print
+n -8 / print n -8 % print
+n 2147483648 / print n 4294967296 % print
+n 4294967296 * print n 24 * print
+9223372036854775807 let big
+big 1 + print 9223372036854775807 1 + print
+big 4294967296 - print
+n 65 << print n 60 >> print
+
+; Rebinding must not change copies already on the stack.
+1 2 let a b
+a b a 10 let a
+print print print
+a b let b a
+a print b print
+a dup 5 let a
++ a + print
+
+; Keep more values pending than the operand cache can hold.
+1 2 3 4 5 6 7 8 9 a
++ + + + + + + + + print
+a dup dup 1 + swap 2 * reach print print print
+
+; Pending values must survive branches, loops and calls.
+func twice int64 : int64 in dup + end
+
+100 a
+if a b < then 1 + else 2 + end
++ print
+40 a twice + print
+
+0 while dup N N * < do 1 + end print
+if 3 a < then 1 print else 0 print end
+if a b = ! then 1 print end
+if a 0 > b 0 > && then 1 print end
+if a 5 = b 5 = && ! then 1 print end
+
+1.5 let f
+f 2.0 * 1.0 2.0 / + 3.5 = print
+7 float64 2.0 / int64 print
+-2.9 int64 print
+321 char int64 print n char int64 print

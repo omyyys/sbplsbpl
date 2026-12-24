@@ -1,4 +1,5 @@
 include "reachability.sbpl"
+include "optimise.sbpl"
 include "assert.sbpl"
 
 var asm_fd int64
@@ -46,9 +47,6 @@ func indexed string int64 string : in
     let prefix n suffix
     prefix emit n number suffix line
 end
-
-func push_rax : in "    mov [r12], rax\n    add r12, 8" line end
-func pop_rax : in "    sub r12, 8\n    mov rax, [r12]" line end
 
 func emit_print : in
     "__print_int__:" line
@@ -117,7 +115,13 @@ end
 
 func emit_float char : in
     let op
-    "    sub r12, 8\n    movq xmm0, [r12-8]\n    movq xmm1, [r12]" line
+    2 require_operands
+    if op fold_float then return end
+
+    2 operand 1 operand let a b
+    a "xmm0" load_float
+    b "xmm1" load_float
+    2 drop_operands
 
     if op comparison? then
         if op '<' = op OP_LE = || then "    ucomisd xmm1, xmm0"
@@ -128,58 +132,91 @@ func emit_float char : in
             if op OP_NE = then "    xor al, 1" line end
         elif op OP_LE = op OP_GE = || then "    setae al" line
         else "    seta al" line end
-        "    movzx rax, al\n    mov [r12-8], rax" line
+        push_flag
 
     else
         if op '+' = then "    addsd"
         elif op '-' = then "    subsd"
         elif op '*' = then "    mulsd"
         else "    divsd" end emit
-        " xmm0, xmm1\n    movq [r12-8], xmm0" line
+        " xmm0, xmm1" line
+        "movq" "xmm0" push_result
     end
 end
 
 func emit_binary ptr@Instruction : in
     let ins
     ins Instruction.op ?? let op
-    "    sub r12, 8\n    mov rbx, [r12]\n    mov rax, [r12-8]" line
+    2 require_operands
+    if ins fold_binary then return end
 
     if op OFFSET_PTR = op REVERSE_OFFSET_PTR = || then
-        if op REVERSE_OFFSET_PTR = then "    xchg rax, rbx" line end
-        "    mov rcx, " ins Instruction.value ?? "" indexed
-        "    imul rbx, rcx\n    add rax, rbx" line
+        ins Instruction.value ?? op REVERSE_OFFSET_PTR = emit_offset
 
-    elif op comparison? then
-        "    cmp rax, rbx" line
-        if op '=' = then "    sete"
-        elif op OP_NE = then "    setne"
-        elif op '<' = then "    setl"
-        elif op OP_LE = then "    setle"
-        elif op '>' = then "    setg"
-        else "    setge" end emit
-        " al\n    movzx rax, al" line
-
-    elif op OP_AND = op OP_OR = || then
-        "    test rax, rax\n    setne al\n    test rbx, rbx\n    setne bl" line
-        if op OP_AND = then "    and al, bl" else "    or al, bl" end line
-        "    movzx rax, al" line
-
-    elif op OP_SHL = op OP_SHR = || then
-        "    mov rcx, rbx" line
-        if op OP_SHL = then "    shl rax, cl" else "    shr rax, cl" end line
-
-    elif op '/' = op '%' = || then
-        "    cqo\n    idiv rbx" line
-        if op '%' = then "    mov rax, rdx" line end
-
-    elif op '+' = then "    add rax, rbx" line
-    elif op '-' = then "    sub rax, rbx" line
-    elif op '*' = then "    imul rax, rbx" line
-    elif op '&' = then "    and rax, rbx" line
-    elif op '|' = then "    or rax, rbx" line
+    elif op comparison? then ins op emit_comparison
+    elif op OP_AND = op OP_OR = || then ins emit_logical
+    elif op OP_SHL = op OP_SHR = || then op emit_shift
+    elif op '/' = op '%' = || then op emit_division
+    elif "+-*&|" op strcontains? then op emit_arithmetic
     else ins "codegen error" "unsupported operation: " identifier_error end
+end
 
-    "    mov [r12-8], rax" line
+func emit_unary ptr@Instruction : in
+    let ins
+    ins Instruction.op ?? let op
+    1 require_operands
+    1 operand let entry
+
+    if op '!' = then ins emit_not return end
+    if op fold_cast then return end
+
+    if op CAST_FLOAT = then
+        entry load_register
+        "    cvtsi2sd xmm0, " emit entry emit_operand "" line
+        1 drop_operands
+        "movq" "xmm0" push_result
+
+    elif op FLOAT_TO_INT = then
+        "    movq xmm0, " emit entry emit_operand "\n    cvttsd2si rax, xmm0" line
+        1 drop_operands
+        "mov" "rax" push_result
+
+    else
+        entry own_operand
+        if op CAST_CHAR = then "and" entry 255 emit_immediate
+        else "    not " emit entry emit_operand "" line end
+    end
+end
+
+func emit_read int64 : in
+    let width
+    1 require_operands
+    1 operand let entry
+    entry own_operand
+    entry Operand.value ?? register_name let r
+
+    if width 1 = then "    movzx " else "    mov " end emit r emit
+    if width 1 = then ", byte [" else ", [" end emit r emit "]" line
+end
+
+func emit_write int64 : in
+    let width
+    2 require_operands
+    2 operand 1 operand let address source
+    address load_register
+    address Operand.value ?? register_name let r
+
+    if width 1 = then
+        source "rax" load_operand
+        "    mov [" emit r emit "], al" line
+    else
+        source storable? let direct
+        if direct ! then source "rax" load_operand end
+        "    mov qword [" emit r emit "], " emit
+        if direct then source emit_operand else "rax" emit end
+        "" line
+    end
+    2 drop_operands
 end
 
 func emit_operation ptr@Instruction : in
@@ -187,61 +224,60 @@ func emit_operation ptr@Instruction : in
     ins Instruction.op ?? let op
     ins Instruction.value ?? let value
 
-    if op PUSH_INT = op PUSH_CHAR = || then
-        "    mov rax, " value "" indexed
-        push_rax
+    if op PUSH_INT = op PUSH_CHAR = || then OPERAND_INT value push_operand
+    elif op PUSH_STRING = then OPERAND_STRING value push_operand
 
-    elif op PUSH_STRING = then
-        "    mov rax, str_" value "" indexed
-        push_rax
+    elif op OP_ARGC = then "mov" "[__argc__]" push_result
+    elif op OP_ARGV = then "mov" "[__argv__]" push_result
+    elif op OP_ENVP = then "mov" "[__envp__]" push_result
 
-    elif op OP_ARGC = op OP_ARGV = || op OP_ENVP = || then
-        if op OP_ARGC = then "    mov rax, [__argc__]"
-        elif op OP_ARGV = then "    mov rax, [__argv__]"
-        else "    mov rax, [__envp__]" end line
-        push_rax
+    elif op OP_CALL = then
+        flush_operands
+        "    call fn_" value "" indexed
 
-    elif op OP_CALL = then "    call fn_" value "" indexed
-    elif op OP_RETURN = then "    leave\n    ret" line
-    elif op OP_SYSCALL = then value emit_syscall
-    elif op PRINT_INT = then "    sub r12, 8\n    mov rdi, [r12]\n    call __print_int__" line
+    elif op OP_RETURN = then
+        flush_operands
+        "    leave\n    ret" line
 
-    elif op OP_THEN = op OP_DO = || then
-        pop_rax
-        "    test rax, rax" line
-        "    jz L" value 1 + "" indexed
+    elif op OP_SYSCALL = then
+        flush_operands
+        value emit_syscall
+
+    elif op PRINT_INT = then
+        1 require_operands
+        1 flush_below
+        1 operand "rdi" load_operand
+        1 drop_operands
+        "    call __print_int__" line
+
+    elif op OP_THEN = op OP_DO = || then value 1 + emit_condition
 
     elif op unconditional_jump? then
+        flush_operands
         "    jmp L" value 1 + "" indexed
 
-    elif op OP_DUP = then "    mov rax, [r12-8]" line push_rax
-    elif op OP_OVER = then "    mov rax, [r12-16]" line push_rax
-    elif op OP_DROP = then "    sub r12, 8" line
+    elif op OP_DUP = then 1 copy_operand
+    elif op OP_OVER = then 2 copy_operand
+    elif op OP_DROP = then
+        1 require_operands
+        1 drop_operands
     elif op OP_SWAP = then
-        "    mov rax, [r12-8]\n    mov rbx, [r12-16]" line
-        "    mov [r12-16], rax\n    mov [r12-8], rbx" line
+        2 require_operands
+        2 operand 1 operand swap_operands
     elif op OP_REACH = then
-        "    mov rax, [r12-24]\n    mov rbx, [r12-16]\n    mov rcx, [r12-8]" line
-        "    mov [r12-24], rbx\n    mov [r12-16], rcx\n    mov [r12-8], rax" line
+        3 require_operands
+        3 operand 2 operand swap_operands
+        2 operand 1 operand swap_operands
 
-    elif op CAST_CHAR = then "    and qword [r12-8], 255" line
-    elif op CAST_FLOAT = then "    cvtsi2sd xmm0, qword [r12-8]\n    movq [r12-8], xmm0" line
-    elif op FLOAT_TO_INT = then "    cvttsd2si rax, [r12-8]\n    mov [r12-8], rax" line
+    elif "~!" op strcontains? op CAST_CHAR = || op CAST_FLOAT = || op FLOAT_TO_INT = || then ins emit_unary
     elif op FLOAT_BINARY = then value char emit_float
-    elif op '~' = then "    not qword [r12-8]" line
-    elif op '!' = then
-        "    cmp qword [r12-8], 0\n    sete al\n    movzx rax, al\n    mov [r12-8], rax" line
 
     elif op OP_FIELD = then
-        "    mov rax, " value "" indexed
-        "    add [r12-8], rax" line
-    elif op OP_READ = then
-        "    mov rax, [r12-8]" line
-        if value 1 = then "    movzx rax, byte [rax]" else "    mov rax, [rax]" end line
-        "    mov [r12-8], rax" line
-    elif op OP_WRITE = then
-        "    sub r12, 16\n    mov rax, [r12]\n    mov rbx, [r12+8]" line
-        if value 1 = then "    mov [rax], bl" else "    mov [rax], rbx" end line
+        1 require_operands
+        OPERAND_INT value push_operand
+        '+' emit_arithmetic
+    elif op OP_READ = then value emit_read
+    elif op OP_WRITE = then value emit_write
 
     elif op OP_WHILE != op OP_END != && op OP_NOP != && then
         ins emit_binary
@@ -375,9 +411,7 @@ func emit_function int64 : in
     frame_sizes index + ?? let size
     if size then
         "    sub rsp, " size "" indexed
-        "    mov rdi, rsp\n    xor eax, eax" line
-        "    mov ecx, " size 8 / "" indexed
-        "    rep stosq" line
+        size clear_frame
     end
 end
 
@@ -408,24 +442,27 @@ func emit_body int64 int64 ptr@Instruction ptr@Binding : in
             code i + let ins
             ins Instruction.op ?? let op
             ins Instruction.value ?? let value
-            if state JUMP_TARGET = then "L" i ":" indexed end
+            if state JUMP_TARGET = then
+                flush_operands
+                "L" i ":" indexed
+            end
 
             if op OP_FUNC = then
                 functions value + Function.finish ?? let i
 
-            elif op OP_IF = then bindings value i emit_branch_bindings
+            elif op OP_IF = then
+                flush_operands
+                bindings value i emit_branch_bindings
+
             elif op OP_LET = then
                 value let n
                 while n do
-                    pop_rax
-                    bindings i n + store_slot
+                    i n + store_binding
                     n 1 - let n
                 end
                 i value + let i
 
-            elif op IDENT = then
-                "    mov rax, " emit bindings value emit_slot "" line
-                push_rax
+            elif op IDENT = then OPERAND_SLOT bindings value resolve_slot push_operand
 
             elif op storage_op? then
                 if op OP_GLOBAL != then bindings i emit_object end
@@ -435,6 +472,8 @@ func emit_body int64 int64 ptr@Instruction ptr@Binding : in
         end
         i 1 + let i
     end
+
+    flush_operands
 end
 
 func generate_nasm int64 ptr@Instruction ptr@Binding : in

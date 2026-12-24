@@ -1,5 +1,11 @@
 define RAND_MAX 1000000000 
 
+; linear congruential generator, x = (multiplier * x + increment) mod modulus
+define __RANDOMSBPL_RAND_MODULUS__ 2147483647
+define __RANDOMSBPL_RAND_MULTIPLIER__ 1103515245
+define __RANDOMSBPL_RAND_INCREMENT__ 12345
+define __RANDOMSBPL_RAND_ROUNDS__ 10
+
 var __std_random_seed__ int64
 __std_random_seed__ 0 !!
 
@@ -8,12 +14,12 @@ func srand int64 : in
 end
 
 func rand : int64 in
-    2147483647 let m
-    1103515245 let a
-    12345 let c
+    __RANDOMSBPL_RAND_MODULUS__ let m
+    __RANDOMSBPL_RAND_MULTIPLIER__ let a
+    __RANDOMSBPL_RAND_INCREMENT__ let c
     __std_random_seed__ ?? let xn
 
-    0 while dup 10 < do
+    0 while dup __RANDOMSBPL_RAND_ROUNDS__ < do
         a xn * c + 
         m % 
         let xn

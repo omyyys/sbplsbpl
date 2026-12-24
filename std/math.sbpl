@@ -3,8 +3,7 @@ include "stdio.sbpl"
 include "assert.sbpl"
 
 define MATH_TAYLOR_SERIES_MAX_TERM 20
-define MATH_HERON_TERMS 20
-define MATH_MAX_FLOAT64 1.7976931348623157e308
+define MATH_MAX_FLOAT64 __PRELUDESBPL_FLOAT64_MAX__
 
 define PI 3.14159265358979323846
 define PI_2 1.5707963267948966
@@ -12,11 +11,32 @@ define _2_PI 6.283185307179586
 define LN_2 0.6931471805599453
 define E 2.718281828459045
 
-define PIO2_1 1.5707963267948966
-define PIO2_2 6.1232339957367660e-17
-define PIO2_3 2.0222662487959506e-21
+define __MATHSBPL_PIO2_1__ 1.5707963267948966
+define __MATHSBPL_PIO2_2__ 6.1232339957367660e-17
+define __MATHSBPL_PIO2_3__ 2.0222662487959506e-21
 
-define INV_PIO2 0.63661977236758134308
+define __MATHSBPL_INV_PIO2__ 0.63661977236758134308
+define __MATHSBPL_QUADRANTS__ 4
+
+define __MATHSBPL_HALF_TURN_DEGREES__ 180.0
+
+; x * (1 + P1 x^2) / (1 + Q1 x^2 + Q2 x^4) on [-1, 1]
+define __MATHSBPL_ATAN_P1__ 0.43157974
+define __MATHSBPL_ATAN_Q1__ 0.76443945
+define __MATHSBPL_ATAN_Q2__ 0.05831938
+
+; roots start from a linear estimate, each step doubles the number of correct digits
+define __MATHSBPL_ROOT_NEWTON_STEPS__ 4
+define __MATHSBPL_SQRT_ESTIMATE_SLOPE__ 0.3333333333333333
+define __MATHSBPL_SQRT_ESTIMATE_OFFSET__ 0.68
+
+; (m + 6) / 7 is exact at both ends of [1, 8]
+define __MATHSBPL_CBRT_ESTIMATE_OFFSET__ 6.0
+define __MATHSBPL_CBRT_ESTIMATE_DIVISOR__ 7.0
+define __MATHSBPL_CBRT_FRACTION_BITS__ 25
+
+; a multiple of two and three, so the roots of the scale are powers of two
+define __MATHSBPL_SUBNORMAL_SHIFT__ 54
 
 func roundtoi64 float64 : int64 in
     let x
@@ -100,11 +120,11 @@ func powiui int64 int64 : int64 in
 end
 
 func rad_to_deg float64 : float64 in
-    180.0 * PI /
+    __MATHSBPL_HALF_TURN_DEGREES__ * PI /
 end
 
 func deg_to_rad float64 : float64 in
-    PI 180.0 / *
+    PI __MATHSBPL_HALF_TURN_DEGREES__ / *
 end
 
 func factorial int64 : int64 in
@@ -125,6 +145,7 @@ func ncr int64 int64 : int64 in
     r factorial n r - factorial * /
 end
 
+; minimax coefficients for cos and sin on [-pi/4, pi/4], from fdlibm
 func __kernel_cos__ float64 : float64 in
     let x
 
@@ -162,11 +183,11 @@ end
 func __rempio2_quadrant__ float64 : int64 float64 in
     let x 
     
-    x INV_PIO2 * roundtoi64 float64 let k
+    x __MATHSBPL_INV_PIO2__ * roundtoi64 float64 let k
 
-    x k PIO2_1 * - k PIO2_2 * - k PIO2_3 * - let r 
+    x k __MATHSBPL_PIO2_1__ * - k __MATHSBPL_PIO2_2__ * - k __MATHSBPL_PIO2_3__ * - let r
 
-    r k int64 3 &
+    r k int64 __MATHSBPL_QUADRANTS__ 1 - &
 end
 
 ; (sin(x), cos(x))
@@ -217,8 +238,8 @@ end
 ; Rational fitting
 func __atan_approx_domain_limited__ float64 : float64 in
     let x
-    1.0 0.43157974 x x * * +
-    1.0 0.76443945 x x * * + 0.05831938 x 4 powfui * +
+    1.0 __MATHSBPL_ATAN_P1__ x x * * +
+    1.0 __MATHSBPL_ATAN_Q1__ x x * * + __MATHSBPL_ATAN_Q2__ x 4 powfui * +
     /
     x *
 end
@@ -389,24 +410,96 @@ end
 func sqrt float64 : float64 in
     let s
 
-    if s 0.0 = s MATH_MAX_FLOAT64 > || then s return end
+    if s 0.0 = s MATH_MAX_FLOAT64 > || s s != || then s return end
 
     if s 0.0 < then
         "error: cannot compute sqrt of negative number" eputs
         1 exit
     end
 
-    s 2.0 / let x_n
+    ; Subnormals lack the implicit leading bit
+    if s __PRELUDESBPL_FLOAT64_MIN_NORMAL__ < then
+        s 1 __MATHSBPL_SUBNORMAL_SHIFT__ << float64 * sqrt 1 __MATHSBPL_SUBNORMAL_SHIFT__ 2 / << float64 / return
+    end
 
-    0 while dup MATH_HERON_TERMS < do
-        x_n s x_n / + 0.5 * let x_n
+    ; s = mantissa / 2^52 * 2^exponent with an even exponent
+    var bits float64
+    bits s !!
+    bits ptr@int64 ?? let raw
+    raw __PRELUDESBPL_FLOAT64_MANTISSA_BITS__ >> __PRELUDESBPL_FLOAT64_EXPONENT_BIAS__ - let exponent
+    raw __PRELUDESBPL_FLOAT64_MANTISSA_MASK__ & __PRELUDESBPL_FLOAT64_HIDDEN_BIT__ | let mantissa
+
+    if exponent 1 & then
+        mantissa 1 << let mantissa
+        exponent 1 - let exponent
+    end
+
+    ; Newton steps on m in [1, 4)
+    mantissa float64 __PRELUDESBPL_FLOAT64_HIDDEN_BIT__ float64 / let m
+    m __MATHSBPL_SQRT_ESTIMATE_SLOPE__ * __MATHSBPL_SQRT_ESTIMATE_OFFSET__ + let x_n
+
+    0 while dup __MATHSBPL_ROOT_NEWTON_STEPS__ < do
+        x_n m x_n / + 0.5 * let x_n
         1 +
-    end drop 
-    
-    x_n
+    end drop
+
+    ; The products wrap, but the difference is small enough to be exact
+    x_n __PRELUDESBPL_FLOAT64_HIDDEN_BIT__ float64 * int64 let root
+    mantissa __PRELUDESBPL_FLOAT64_MANTISSA_BITS__ << root root * - let rest
+
+    ; neighbouring squares differ by 2 * root + 1
+    while rest 0 < do
+        root 1 - let root
+        rest root 2 * + 1 + let rest
+    end
+
+    while rest root 2 * > do
+        rest root 2 * - 1 - let rest
+        root 1 + let root
+    end
+
+    if rest root > then root 1 + let root end
+
+    ; root still has its leading one, which adds one to the exponent
+    bits ptr@int64 exponent 2 / __PRELUDESBPL_FLOAT64_EXPONENT_BIAS__ 1 - + __PRELUDESBPL_FLOAT64_MANTISSA_BITS__ << root + !!
+    bits ??
 end
 
-func cbrt float64 : float64 in 0.333333 powff end
+func cbrt float64 : float64 in
+    let s
+
+    if s 0.0 = s MATH_MAX_FLOAT64 > || s s != || then s return end
+    if s 0.0 < then s negf64 cbrt negf64 return end
+
+    ; Subnormals lack the implicit leading bit
+    if s __PRELUDESBPL_FLOAT64_MIN_NORMAL__ < then
+        s 1 __MATHSBPL_SUBNORMAL_SHIFT__ << float64 * cbrt 1 __MATHSBPL_SUBNORMAL_SHIFT__ 3 / << float64 / return
+    end
+
+    ; s = m * 2^(3k) with m in [1, 8), the exponent bias is a multiple of three
+    var bits float64
+    bits s !!
+    bits ptr@int64 ?? let raw
+    raw __PRELUDESBPL_FLOAT64_MANTISSA_BITS__ >> let exponent
+
+    bits ptr@int64 raw __PRELUDESBPL_FLOAT64_MANTISSA_MASK__ & exponent 3 % __PRELUDESBPL_FLOAT64_EXPONENT_BIAS__ + __PRELUDESBPL_FLOAT64_MANTISSA_BITS__ << | !!
+    bits ?? let m
+
+    m __MATHSBPL_CBRT_ESTIMATE_OFFSET__ + __MATHSBPL_CBRT_ESTIMATE_DIVISOR__ / let x_n
+
+    0 while dup __MATHSBPL_ROOT_NEWTON_STEPS__ < do
+        x_n 2.0 * m x_n x_n * / + 3.0 / let x_n
+        1 +
+    end drop
+
+    ; Dropping the low bits makes the square exact for the final Halley step
+    x_n 1 __MATHSBPL_CBRT_FRACTION_BITS__ << float64 * roundtoi64 float64 1 __MATHSBPL_CBRT_FRACTION_BITS__ << float64 / let t
+    m t t * / let r
+    t t r t - * t 2.0 * r + / + let root
+
+    bits ptr@int64 exponent 3 / __PRELUDESBPL_FLOAT64_EXPONENT_BIAS__ __PRELUDESBPL_FLOAT64_EXPONENT_BIAS__ 3 / - + __PRELUDESBPL_FLOAT64_MANTISSA_BITS__ << !!
+    root bits ?? *
+end
 
 func cosh float64 : float64 in 
     let x

@@ -12,6 +12,33 @@ define sizeof(float64) 8
 define sizeof(ptr) 8
 define sizeof(char) 1
 
+define STDIN  0
+define STDOUT 1
+define STDERR 2
+
+define __PRELUDESBPL_INT64_MAX__ 9223372036854775807
+define __PRELUDESBPL_INT64_MIN__ -9223372036854775808
+
+; binary64 layout: sign bit, biased exponent, then the mantissa without its leading one
+define __PRELUDESBPL_FLOAT64_MANTISSA_BITS__ 52
+define __PRELUDESBPL_FLOAT64_EXPONENT_BIAS__ 1023
+define __PRELUDESBPL_FLOAT64_HIDDEN_BIT__ 1 __PRELUDESBPL_FLOAT64_MANTISSA_BITS__ <<
+define __PRELUDESBPL_FLOAT64_MANTISSA_MASK__ __PRELUDESBPL_FLOAT64_HIDDEN_BIT__ 1 -
+
+define __PRELUDESBPL_FLOAT64_MAX__ 1.7976931348623157e308
+define __PRELUDESBPL_FLOAT64_MIN_NORMAL__ 2.2250738585072014e-308
+
+define __PRELUDESBPL_NANOSECONDS_PER_SECOND__ 1000000000.0
+
+; wait status layout: terminating signal in the low bits, then the exit code
+define __PRELUDESBPL_WAIT_SIGNAL_MASK__ 127
+define __PRELUDESBPL_WAIT_EXIT_SHIFT__ 8
+define __PRELUDESBPL_WAIT_EXIT_MASK__ 255
+
+; shell conventions
+define __PRELUDESBPL_EXIT_NOT_FOUND__ 127
+define __PRELUDESBPL_EXIT_SIGNAL_BASE__ 128
+
 func char?? ptr@char int64 : char in 
     + ??
 end
@@ -51,24 +78,24 @@ end
 func isspace? char : bool in
     let c 
     false
-    if 32 c = 10 c = || 9 c = || then 
+    if ' ' c = '\n' c = || '\t' c = || then
         drop true
     end
 end
 
 func isdigit? char : bool in 
     let c
-    c 48 >= c 57 <= &&
+    c '0' >= c '9' <= &&
 end
 
 func isupper? char : bool in 
     let c
-    c 65 >= c 90 <= &&
+    c 'A' >= c 'Z' <= &&
 end
 
 func islower? char : bool in
     let c
-    c 97 >= c 122 <= &&
+    c 'a' >= c 'z' <= &&
 end
 
 func isalpha? char : bool in 
@@ -86,7 +113,7 @@ func sleep float64 : in
     if time_s 0.0 <= then return end 
 
     time_s int64 let s_part 
-    time_s s_part float64 - 1000000000.0 * int64 let nano_part
+    time_s s_part float64 - __PRELUDESBPL_NANOSECONDS_PER_SECOND__ * int64 let nano_part
 
     var rqtp Timespec
     rqtp Timespec.tv_sec s_part !!
@@ -95,9 +122,9 @@ func sleep float64 : in
     rqtp NULL sys_nanosleep drop 
 end
 
-func wait_exited? int64 : bool in 127 & 0 = end
-func wait_exit_code int64 : int64 in 8 >> 255 & end
-func wait_term_sig int64 : int64 in 127 & end
+func wait_exited? int64 : bool in __PRELUDESBPL_WAIT_SIGNAL_MASK__ & 0 = end
+func wait_exit_code int64 : int64 in __PRELUDESBPL_WAIT_EXIT_SHIFT__ >> __PRELUDESBPL_WAIT_EXIT_MASK__ & end
+func wait_term_sig int64 : int64 in __PRELUDESBPL_WAIT_SIGNAL_MASK__ & end
 func wait_signaled? int64 : bool in wait_term_sig 0 != end
 
 func system string : int64 in
@@ -115,7 +142,7 @@ func system string : int64 in
         child_argv 3 NULL ptr@char ptr$$
 
         "/bin/sh" child_argv envp sys_execve drop
-        127 exit
+        __PRELUDESBPL_EXIT_NOT_FOUND__ exit
     end
 
     var status int64
@@ -124,7 +151,7 @@ func system string : int64 in
     while true do
         pid status 0 NULL sys_wait4 let r
         if r pid = then
-            if status ?? wait_signaled? then 128 status ?? wait_term_sig + return end
+            if status ?? wait_signaled? then __PRELUDESBPL_EXIT_SIGNAL_BASE__ status ?? wait_term_sig + return end
             status ?? wait_exit_code return
         end
         if r 0 < then -1 return end

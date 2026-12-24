@@ -9,6 +9,12 @@ z cabs 5.0 = "magnitude of 3 + 4i" assert_msg
 0.0 sqrt 0.0 = "sqrt of zero" assert_msg
 1.0 -0.0 sqrt / 0.0 < "sqrt preserves negative zero" assert_msg
 9.0 sqrt 3.0 = "sqrt of nine" assert_msg
+1e14 sqrt 1e7 = "sqrt of a large number" assert_msg
+1e-14 sqrt 1e-7 = "sqrt of a small number" assert_msg
+5e-324 sqrt 2.2227587494850775e-162 = "sqrt of a subnormal" assert_msg
+27.0 cbrt 3.0 = "cube root" assert_msg
+-1e300 cbrt -1e100 = "cube root of a large negative number" assert_msg
+8e-321 cbrt 2e-107 - absf64 1e-109 < "cube root of a subnormal" assert_msg
 1.0 ln 0.0 = "ln of one" assert_msg
 1.0 0.0 / let inf
 inf ln inf = "ln of infinity" assert_msg
@@ -39,3 +45,9 @@ end
 "9223372036854775808" reject
 "-9223372036854775809" reject
 "100000000000000000000" reject
+
+5000000000.0 putf64
+-1.99999999999 putf64
+1e22 putf64
+inf negf64 putf64
+inf inf - putf64

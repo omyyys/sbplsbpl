@@ -4,7 +4,7 @@ include "assert.sbpl"
 define MALLOC_CHUNK_SIZE 65536
 define MALLOC_ALIGNMENT sizeof(ptr)
 define MALLOC_MIN_PAYLOAD MALLOC_ALIGNMENT
-define MALLOC_MAX_INT 9223372036854775807
+define MALLOC_MAX_INT __PRELUDESBPL_INT64_MAX__
 
 ; A live block points to itself; free blocks link in increasing address order
 struct Malloc_Block in

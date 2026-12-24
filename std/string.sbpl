@@ -1,5 +1,8 @@
 include "prelude.sbpl"
 
+define __STRINGSBPL_DECIMAL_BASE__ 10
+define __STRINGSBPL_HEX_BASE__ 16
+
 func memcpy ptr@any ptr@any int64 : in
     let count
     ptr@char let src
@@ -243,14 +246,14 @@ func try_stoi string : bool int64 in
     if s ?? isdigit? ! then 0 false return end
 
     ; Accumulate below zero so the minimum int64 is representable
-    if negative then -9223372036854775808 else -9223372036854775807 end let limit
-    limit 10 / let cutoff
+    if negative then __PRELUDESBPL_INT64_MIN__ else 0 __PRELUDESBPL_INT64_MAX__ - end let limit
+    limit __STRINGSBPL_DECIMAL_BASE__ / let cutoff
     0 let value
 
     while s ?? isdigit? do
         if value cutoff < then 0 false return end
-        value 10 * let value
-        s ?? int64 48 - let digit
+        value __STRINGSBPL_DECIMAL_BASE__ * let value
+        s ?? '0' - int64 let digit
         if value limit digit + < then 0 false return end
         value digit - let value
         s 1 + let s
@@ -263,7 +266,7 @@ end
 func stoi string : int64 in
     try_stoi
     if ! then
-        2 "error: stoi: invalid or out-of-range int64\n" dup strlen sys_write drop
+        STDERR "error: stoi: invalid or out-of-range int64\n" dup strlen sys_write drop
         1 exit
     end
 end
@@ -271,7 +274,7 @@ end
 func itos int64 ptr@char int64 : in 
     let num buf base
     0 let i
-    num 0 < base 10 = && let is_negative
+    num 0 < base __STRINGSBPL_DECIMAL_BASE__ = && let is_negative
 
     if num 0 = then
         buf 0 '0'  char$$
@@ -280,8 +283,8 @@ func itos int64 ptr@char int64 : in
         while num 0 != do
             num base % let rem
             if is_negative then 0 rem - let rem end
-            if rem 9 > then
-                buf i rem 10 - 'a' + char$$
+            if rem __STRINGSBPL_DECIMAL_BASE__ >= then
+                buf i rem __STRINGSBPL_DECIMAL_BASE__ - 'a' + char$$
             else
                 buf i rem '0' + char$$
             end
@@ -301,5 +304,5 @@ func itos int64 ptr@char int64 : in
 end
 
 func itos10 int64 ptr@char : in
-    10 itos
+    __STRINGSBPL_DECIMAL_BASE__ itos
 end

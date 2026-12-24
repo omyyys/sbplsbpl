@@ -1,10 +1,6 @@
 include "string.sbpl"
 include "linux.sbpl"
 
-define STDIN  0 
-define STDOUT 1
-define STDERR 2
-
 define AT_FDCWD -100
 define O_RDONLY  0
 define O_WRONLY  1
@@ -14,6 +10,16 @@ define O_CREAT  64
 define O_TRUNC  512 
 define O_APPEND 1024
 define O_PATH 2097152
+
+; octal 666, readable and writable by everyone before the umask applies
+define __STDIOSBPL_DEFAULT_FILE_MODE__ 438
+
+; a sign, 19 digits and the terminator
+define __STDIOSBPL_INT64_TEXT_SIZE__ 21
+define __STDIOSBPL_INT64_HEX_DIGITS__ 16
+
+define __STDIOSBPL_FLOAT_DECIMALS__ 10
+define __STDIOSBPL_FLOAT_DECIMAL_SCALE__ 10000000000
 
 func negi64 int64 : int64 in
     0 swap -
@@ -136,7 +142,7 @@ func getchar : char in
 end
 
 func printi64 int64 : in
-    declare print_buf char 25
+    declare print_buf char __STDIOSBPL_INT64_TEXT_SIZE__
     print_buf itos10
     print_buf prints
 end
@@ -148,28 +154,92 @@ func __print_padded_int64__ int64 int64 : in
 
     1 1 let pow_10 i
     while i width < do
-        pow_10 10 * let pow_10
+        pow_10 __STRINGSBPL_DECIMAL_BASE__ * let pow_10
         i 1 + let i
     end
 
     while pow_10 0 > do
-        v pow_10 / 10 % let digit
+        v pow_10 / __STRINGSBPL_DECIMAL_BASE__ % let digit
         '0' digit + putchar
-        pow_10 10 / let pow_10
+        pow_10 __STRINGSBPL_DECIMAL_BASE__ / let pow_10
+    end
+end
+
+; 35 limbs of nine digits hold the 309 digits of the largest float64
+define __STDIOSBPL_FLOAT_LIMB_DIGITS__ 9
+define __STDIOSBPL_FLOAT_LIMB__ 1000000000
+define __STDIOSBPL_FLOAT_LIMBS__ 35
+
+; the largest shift for which a limb plus carry still fits in an int64
+define __STDIOSBPL_FLOAT_LIMB_SHIFT__ 30
+
+; for values from 2^63 upwards, which are always whole
+func __print_large_float64__ float64 : in
+    let x
+    var bits float64
+    bits x !!
+    bits ptr@int64 ?? let raw
+    raw __PRELUDESBPL_FLOAT64_MANTISSA_BITS__ >> __PRELUDESBPL_FLOAT64_EXPONENT_BIAS__ __PRELUDESBPL_FLOAT64_MANTISSA_BITS__ + - let shift
+    raw __PRELUDESBPL_FLOAT64_MANTISSA_MASK__ & __PRELUDESBPL_FLOAT64_HIDDEN_BIT__ | let mantissa
+
+    ; the mantissa fits in two limbs
+    declare limbs int64 __STDIOSBPL_FLOAT_LIMBS__
+    limbs 0 mantissa __STDIOSBPL_FLOAT_LIMB__ % int64$$
+    limbs 1 mantissa __STDIOSBPL_FLOAT_LIMB__ / int64$$
+    2 let count
+
+    while shift 0 > do
+        if shift __STDIOSBPL_FLOAT_LIMB_SHIFT__ > then __STDIOSBPL_FLOAT_LIMB_SHIFT__ else shift end let step
+        shift step - let shift
+
+        0 let carry
+        0 let i
+        while i count < do
+            limbs i int64?? step << carry + let n
+            limbs i n __STDIOSBPL_FLOAT_LIMB__ % int64$$
+            n __STDIOSBPL_FLOAT_LIMB__ / let carry
+            i 1 + let i
+        end
+
+        if carry 0 > then
+            limbs count carry int64$$
+            count 1 + let count
+        end
+    end
+
+    count 1 - let i
+    limbs i int64?? printi64
+
+    while i 0 > do
+        i 1 - let i
+        limbs i int64?? __STDIOSBPL_FLOAT_LIMB_DIGITS__ __print_padded_int64__
     end
 end
 
 func printuf64 float64 : in
     let x
-    10000000000 let scale 
+    __STDIOSBPL_FLOAT_DECIMAL_SCALE__ let scale
 
-    x scale float64 * 0.5 + int64 let scaled 
-    scaled scale / let whole_part
-    scaled scale % let frac_part
+    if x x != then "nan" prints return end
+    if x __PRELUDESBPL_FLOAT64_MAX__ > then "inf" prints return end
+
+    ; __PRELUDESBPL_INT64_MAX__ rounds up to 2^63 as a float64
+    if x __PRELUDESBPL_INT64_MAX__ float64 >= then
+        x __print_large_float64__
+        "." prints 0 __STDIOSBPL_FLOAT_DECIMALS__ __print_padded_int64__ return
+    end
+
+    x int64 let whole_part
+    x whole_part float64 - scale float64 * 0.5 + int64 let frac_part
+
+    if frac_part scale = then
+        whole_part 1 + let whole_part
+        0 let frac_part
+    end
 
     whole_part printi64
-    "." prints 
-    frac_part 10 __print_padded_int64__
+    "." prints
+    frac_part __STDIOSBPL_FLOAT_DECIMALS__ __print_padded_int64__
 end
 
 func printf64 float64 : in
@@ -189,8 +259,8 @@ end
 
 func putptr ptr@any : in
     int64 let as_int
-    declare hex_buf char 17 ; max 16 hex digits in 64 bit + null terminator byte
-    as_int hex_buf 16 itos
+    declare hex_buf char __STDIOSBPL_INT64_HEX_DIGITS__ 1 +
+    as_int hex_buf __STRINGSBPL_HEX_BASE__ itos
     "0x" prints hex_buf puts
 end
 
@@ -200,5 +270,5 @@ end
 
 func fopenw string : int64 in
     O_WRONLY O_CREAT | O_TRUNC | let flags
-    AT_FDCWD swap flags 438 sys_openat
+    AT_FDCWD swap flags __STDIOSBPL_DEFAULT_FILE_MODE__ sys_openat
 end

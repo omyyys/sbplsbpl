@@ -1,6 +1,8 @@
 # sbpl
 
-sbpl is a self-hosted compiler and interpreter for SBPL, a small, statically typed, stack-based programming language. Both are written in SBPL. The compiler generates NASM assembly for Linux x86-64 and uses NASM and GNU `ld` to produce a native executable without a C runtime.
+sbpl is a self-hosted compiler and interpreter for SBPL, a small, statically typed, stack-based programming language. Both are written in SBPL. The compiler generates NASM assembly for Linux x86-64 and uses NASM and GNU `ld` to produce a native executable without a C runtime. It can also target WebAssembly.
+
+> **Try SBPL in your browser:** [open the playground](https://omyyys.github.io/sbpl-playground/). There is nothing to install. Its source is in [omyyys/sbpl-playground](https://github.com/omyyys/sbpl-playground).
 
 SBPL uses postfix notation. Values go onto a data stack, and operators and function calls take their arguments from that stack. The language supports functions with declared stack effects, local and global bindings, typed pointers, arrays, structs, conditionals, loops, and a simple source preprocessor.
 
@@ -28,7 +30,7 @@ Once `./sbpl` exists, `make` skips the first two steps. After editing the compil
 | `make install` | Run verification, then replace `./sbpl` with stage 2. |
 | `make rollback` | Restore the previous compiler from `build/previous` if available. |
 | `make bootstrap` | Rebuild `./sbpl` from the assembly seed and save any existing compiler as `build/previous`. |
-| `make wasm` | Build the playground interpreter as `build/sbpl.wasm`. |
+| `make wasm` | Build the interpreter used by the [playground](https://github.com/omyyys/sbpl-playground) as `build/sbpl.wasm`. |
 
 ### Refresh the bootstrap seed
 
@@ -130,6 +132,16 @@ numbers 0 42 int64$$
 numbers 0 int64?? print   ; 42
 ```
 
+An array literal stores one or more values of the same type and pushes a pointer to the first element, then the element count. Inside a function the array is local, so its pointer cannot be returned.
+
+```sbpl
+include "prelude.sbpl"
+
+[ 10 20 30 ] let xs n
+xs 2 int64?? print   ; 30
+n print              ; 3
+```
+
 ### Structs
 
 Declare a struct at the top level with a name and a type for each field.
@@ -191,6 +203,8 @@ else
 end
 ```
 
+Inside a loop, `break` leaves the innermost loop and `continue` starts its next iteration. Both must leave the stack as it was when the loop began.
+
 ### Includes and definitions
 
 `include "file.sbpl"` inserts another source file during lexing, and repeated includes of the same resolved file are skipped. `define NAME replacement` creates a textual macro expanded by the lexer. Definitions can refer to other definitions.
@@ -219,6 +233,7 @@ The standard library is written in SBPL. `include` looks first in the directory 
 | [`math.sbpl`](std/math.sbpl) | Mathematical constants and functions, including trigonometry, powers, and logarithms. |
 | [`random.sbpl`](std/random.sbpl) | Seeded pseudorandom integers and floating-point values. |
 | [`extras/complex.sbpl`](std/extras/complex.sbpl) | Complex numbers, arithmetic, conjugates, magnitudes, and exponentials. |
+| [`extras/linalg.sbpl`](std/extras/linalg.sbpl) | Matrices, including products, determinants, inverses, linear systems, QR decomposition, and symmetric eigenvalues. |
 
 ### Assertions
 
@@ -260,6 +275,18 @@ include "assert.sbpl"
 var z Complex
 3.0 4.0 z complex_set
 z cabs 5.0 = "expected magnitude 5" assert_msg
+```
+
+`mat` builds a matrix from an array literal and its dimensions, listed row by row. Functions ending in `_new`, such as `matmul_new`, allocate their result, while `matmul` writes to a matrix you pass in. Release matrices with `free`.
+
+```sbpl
+include "extras/linalg.sbpl"
+
+[ 1.0 2.0 3.0 4.0 ] 2 2 mat let a
+[ 5.0 6.0 ] 2 1 mat let b
+
+a b matmul_new let product
+product putmat   ; 17 and 39
 ```
 
 ## Tests

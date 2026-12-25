@@ -2,6 +2,7 @@ import os
 from pathlib import Path
 import shutil
 import signal
+import socket
 import subprocess
 
 import pytest
@@ -215,6 +216,73 @@ page 4096 sys_munmap 0 = assert
 ''')
     subprocess.run([compiler, "-s", "--run", source.name], cwd=tmp_path,
                    check=True, timeout=10)
+
+
+@pytest.mark.native
+def test_network_loopback(compiler, tmp_path):
+    source = tmp_path / "loopback.sbpl"
+    source.write_text(r'''include "net.sbpl"
+include "assert.sbpl"
+
+var addr IPv4Addr
+var local IPv4Addr
+var peer IPv4Addr
+declare buf char 4
+
+"127.0.0.1" argv 1 + ?? stoi addr ipv4_addr assert
+addr 1 tcp_listen -98 = "address already in use" assert_msg
+
+"127.0.0.1" 0 addr ipv4_addr assert
+addr 1 tcp_listen let listener
+listener 0 >= "listen" assert_msg
+listener local net_local_addr 0 = local ipv4_port 0 > && assert
+local tcp_connect let client
+client 0 >= "connect" assert_msg
+listener peer tcp_accept let server
+server 0 >= "accept" assert_msg
+client local net_local_addr 0 = assert
+peer local sizeof@IPv4Addr memeq? "accepted peer" assert_msg
+listener sys_close 0 = assert
+
+client "A\0BC" 4 tcp_send_all 4 = assert
+client SHUT_WR sys_shutdown 0 = assert
+client "x" 1 tcp_send -32 = "broken pipe" assert_msg
+0 let i
+while i 4 < do
+    server buf i + 1 tcp_recv 1 = assert
+    i 1 + let i
+end
+buf "A\0BC" 4 memeq? assert
+server buf 4 tcp_recv 0 = "end of stream" assert_msg
+client sys_close 0 = assert
+server sys_close 0 = assert
+
+addr udp_bind let receiver
+receiver 0 >= "bind" assert_msg
+receiver local net_local_addr 0 = assert
+udp_socket let sender
+sender 0 >= "udp socket" assert_msg
+sender NULL 0 local udp_sendto 0 = assert
+sender "D\0EF" 4 local udp_sendto 4 = assert
+receiver buf 4 NULL udp_recvfrom 0 = "empty datagram" assert_msg
+receiver buf 4 peer udp_recvfrom 4 = assert
+buf "D\0EF" 4 memeq? assert
+receiver "ok" 2 peer udp_sendto 2 = assert
+sender buf 4 NULL udp_recvfrom 2 = assert
+buf "ok" 2 memeq? assert
+receiver sys_close 0 = assert
+sender sys_close 0 = assert
+''')
+    subprocess.run([compiler, "-s", source.name], cwd=tmp_path, check=True, timeout=10)
+    try:
+        occupied = socket.socket()
+    except PermissionError:
+        pytest.skip("IPv4 sockets are disabled")
+    with occupied:
+        occupied.bind(("127.0.0.1", 0))
+        occupied.listen()
+        subprocess.run([source.with_suffix(""), str(occupied.getsockname()[1])],
+                       cwd=tmp_path, check=True, timeout=10)
 
 
 @pytest.mark.native

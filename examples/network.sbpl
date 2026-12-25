@@ -1,0 +1,60 @@
+include "net.sbpl"
+include "assert.sbpl"
+
+func show_peer ptr@IPv4Addr : in
+    let addr
+    declare ip char IPV4_STRLEN
+    addr ip IPV4_STRLEN ipv4_format assert
+    ip prints ":" prints addr ipv4_port printi64 "  " prints
+end
+
+var loopback IPv4Addr
+var server IPv4Addr
+var peer IPv4Addr
+declare buf char 64
+
+"127.0.0.1" 0 loopback ipv4_addr assert
+loopback 1 tcp_listen let listener
+listener 0 >= "tcp_listen" assert_msg
+listener server net_local_addr 0 = assert
+
+server tcp_connect let client
+client 0 >= "tcp_connect" assert_msg
+listener peer tcp_accept let connection
+connection 0 >= "tcp_accept" assert_msg
+listener sys_close drop
+
+"Hello over TCP!\n" dup strlen let message size
+client message size tcp_send_all size = assert
+client SHUT_WR sys_shutdown 0 = assert
+
+peer show_peer
+while true do
+    connection buf 64 tcp_recv let n
+    n 0 >= "tcp_recv" assert_msg
+    if n 0 = then break end
+    STDOUT buf n sys_write n = assert
+end
+connection sys_close drop
+client sys_close drop
+
+loopback udp_bind let receiver
+receiver 0 >= "udp_bind" assert_msg
+receiver server net_local_addr 0 = assert
+
+udp_socket let sender
+sender 0 >= "udp_socket" assert_msg
+"Hello over UDP!" dup strlen let message size
+sender message size server udp_sendto size = assert
+
+receiver buf 64 peer udp_recvfrom let n
+n 0 >= "udp_recvfrom" assert_msg
+receiver buf n peer udp_sendto n = assert
+sender buf 64 NULL udp_recvfrom let reply
+reply n = assert
+server show_peer
+STDOUT buf reply sys_write reply = assert
+'\n' putchar
+
+receiver sys_close drop
+sender sys_close drop

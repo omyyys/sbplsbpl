@@ -1,0 +1,219 @@
+include "string.sbpl"
+
+define AF_INET 2
+define SOCK_STREAM 1
+define SOCK_DGRAM 2
+define SOCK_CLOEXEC 524288
+define SOL_SOCKET 1
+define SO_REUSEADDR 2
+define MSG_NOSIGNAL 16384
+define SHUT_RD 0
+define SHUT_WR 1
+define SHUT_RDWR 2
+
+define __NETSBPL_EINTR__ -4
+define __NETSBPL_EINVAL__ -22
+define __NETSBPL_EPIPE__ -32
+
+; Linux sockaddr_in, with port and IP in network byte order
+struct IPv4Addr in
+    family uint16
+    port uint16
+    ip uint32
+    padding uint64
+end
+
+func htons uint16 : uint16 in
+    dup 8 << swap 8 >> |
+end
+
+func ntohs uint16 : uint16 in htons end
+
+func htonl uint32 : uint32 in
+    dup uint16 htons uint32 16 << swap 16 >> uint16 htons uint32 |
+end
+
+func ntohl uint32 : uint32 in htonl end
+
+func ipv4_addr string int64 ptr@IPv4Addr : bool in
+    let text port addr
+    if text NULL = addr NULL = || port 0 < || port 65535 > || then false return end
+
+    0 let ip
+    0 let i
+    while i 4 < do
+        if text ?? isdigit? ! then false return end
+        if text ?? '0' = text 1 + ?? isdigit? && then false return end
+
+        0 let octet
+        while text ?? isdigit? do
+            octet 10 * text ?? '0' - int64 + let octet
+            if octet 255 > then false return end
+            text 1 + let text
+        end
+        ip 8 << octet | let ip
+
+        i 1 + let i
+        if i 4 < then
+            if text ?? '.' != then false return end
+            text 1 + let text
+        end
+    end
+    if text ?? then false return end
+
+    addr IPv4Addr.family AF_INET uint16 !!
+    addr IPv4Addr.port port uint16 htons !!
+    addr IPv4Addr.ip ip uint32 htonl !!
+    addr IPv4Addr.padding 0 uint64 !!
+    true
+end
+
+func __net_ipv4? ptr@IPv4Addr : bool in
+    if dup NULL = then drop false return end
+    IPv4Addr.family ?? AF_INET uint16 =
+end
+
+func ipv4_port ptr@IPv4Addr : int64 in
+    IPv4Addr.port ?? ntohs int64
+end
+
+define IPV4_STRLEN 16
+
+func ipv4_format ptr@IPv4Addr ptr@char int64 : bool in
+    let addr buf capacity
+    if addr __net_ipv4? ! buf NULL = || capacity IPV4_STRLEN < || then false return end
+
+    addr IPv4Addr.ip ptr@char let bytes
+    0 let i
+    while i 4 < do
+        if i then buf '.' !! buf 1 + let buf end
+        bytes i char?? int64 buf itos10
+        buf buf strlen + let buf
+        i 1 + let i
+    end
+    true
+end
+
+; Socket operations return a descriptor, byte count or zero on success, negative errno on failure
+func net_local_addr int64 ptr@IPv4Addr : int64 in
+    var length uint32
+    length sizeof@IPv4Addr uint32 !!
+    length sys_getsockname
+end
+
+func __net_bind__ ptr@IPv4Addr int64 : int64 in
+    let addr kind
+    if addr __net_ipv4? ! then __NETSBPL_EINVAL__ return end
+
+    AF_INET kind SOCK_CLOEXEC | 0 sys_socket let fd
+    if fd 0 < then fd return end
+
+    if kind SOCK_STREAM = then
+        var reuse int32
+        reuse 1 int32 !!
+        fd SOL_SOCKET SO_REUSEADDR reuse sizeof(int32) sys_setsockopt let result
+        if result 0 < then fd sys_close drop result return end
+    end
+
+    fd addr sizeof@IPv4Addr sys_bind let result
+    if result 0 < then fd sys_close drop result return end
+    fd
+end
+
+func tcp_listen ptr@IPv4Addr int64 : int64 in
+    let addr backlog
+    if backlog 0 < backlog 2147483647 > || then __NETSBPL_EINVAL__ return end
+    addr SOCK_STREAM __net_bind__ let fd
+    if fd 0 < then fd return end
+
+    fd backlog sys_listen let result
+    if result 0 < then fd sys_close drop result return end
+    fd
+end
+
+func tcp_connect ptr@IPv4Addr : int64 in
+    let addr
+    if addr __net_ipv4? ! then __NETSBPL_EINVAL__ return end
+
+    AF_INET SOCK_STREAM SOCK_CLOEXEC | 0 sys_socket let fd
+    if fd 0 < then fd return end
+
+    fd addr sizeof@IPv4Addr sys_connect let result
+    if result 0 < then fd sys_close drop result return end
+    fd
+end
+
+func tcp_accept int64 ptr@IPv4Addr : int64 in
+    let fd peer
+    var length uint32
+    __NETSBPL_EINTR__ let result
+    while result __NETSBPL_EINTR__ = do
+        length sizeof@IPv4Addr uint32 !!
+        fd peer length SOCK_CLOEXEC sys_accept4 let result
+    end
+    result
+end
+
+func udp_socket : int64 in
+    AF_INET SOCK_DGRAM SOCK_CLOEXEC | 0 sys_socket
+end
+
+func udp_bind ptr@IPv4Addr : int64 in
+    SOCK_DGRAM __net_bind__
+end
+
+func __net_send__ int64 ptr@any int64 ptr@IPv4Addr int64 : int64 in
+    let fd buf count addr length
+    if count 0 < then __NETSBPL_EINVAL__ return end
+
+    __NETSBPL_EINTR__ let result
+    while result __NETSBPL_EINTR__ = do
+        fd buf count MSG_NOSIGNAL addr length sys_sendto let result
+    end
+    result
+end
+
+func udp_sendto int64 ptr@any int64 ptr@IPv4Addr : int64 in
+    let fd buf count addr
+    if addr __net_ipv4? ! then __NETSBPL_EINVAL__ return end
+    fd buf count addr sizeof@IPv4Addr __net_send__
+end
+
+func tcp_send int64 ptr@any int64 : int64 in
+    NULL 0 __net_send__
+end
+
+func tcp_send_all int64 ptr@any int64 : int64 in
+    let fd buf count
+    if count 0 < then __NETSBPL_EINVAL__ return end
+
+    0 let sent
+    while sent count < do
+        fd buf sent + count sent - tcp_send let n
+        if n 0 < then n return end
+        if n 0 = then __NETSBPL_EPIPE__ return end
+        sent n + let sent
+    end
+    sent
+end
+
+func __net_recv__ int64 ptr@any int64 ptr@IPv4Addr : int64 in
+    let fd buf count peer
+    if count 0 < then __NETSBPL_EINVAL__ return end
+
+    var length uint32
+    __NETSBPL_EINTR__ let result
+    while result __NETSBPL_EINTR__ = do
+        length sizeof@IPv4Addr uint32 !!
+        fd buf count 0 peer length sys_recvfrom let result
+    end
+    result
+end
+
+func udp_recvfrom int64 ptr@any int64 ptr@IPv4Addr : int64 in
+    __net_recv__
+end
+
+func tcp_recv int64 ptr@any int64 : int64 in
+    NULL __net_recv__
+end

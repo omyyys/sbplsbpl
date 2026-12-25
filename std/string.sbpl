@@ -6,6 +6,42 @@ define __STRINGSBPL_HEX_BASE__ 16
 ; 0x0101010101010101
 define __STRINGSBPL_BYTE_ONES__ 72340172838076673
 
+; ASCII only, prelude.sbpl has the basic character predicates
+func isalnum? char : bool in
+    let c
+    c isalpha? c isdigit? ||
+end
+
+func isxdigit? char : bool in
+    let c
+    c isdigit? c 'a' >= c 'f' <= && || c 'A' >= c 'F' <= && ||
+end
+
+func isprint? char : bool in
+    let c
+    c ' ' >= c '~' <= &&
+end
+
+func ispunct? char : bool in
+    let c
+    c isprint? c ' ' != && c isalnum? ! &&
+end
+
+func iscntrl? char : bool in
+    let c
+    c ' ' < c 127 char = ||
+end
+
+func tolower char : char in
+    let c
+    if c isupper? then c 'A' - 'a' + else c end
+end
+
+func toupper char : char in
+    let c
+    if c islower? then c 'a' - 'A' + else c end
+end
+
 ; iterating in 8-byte chunks
 func memcpy ptr@any ptr@any int64 : in
     let count
@@ -343,6 +379,24 @@ func strrev string : in
         str _end temp char$$
         _end 1 - let _end
         start 1 + let start
+    end
+end
+
+func strlower string : in
+    let str
+
+    while str ?? do
+        str str ?? tolower !!
+        str 1 + let str
+    end
+end
+
+func strupper string : in
+    let str
+
+    while str ?? do
+        str str ?? toupper !!
+        str 1 + let str
     end
 end
 

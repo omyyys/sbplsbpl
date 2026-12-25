@@ -79,3 +79,40 @@ buf "00123456789abcdefABCDEFG" 24 memeq? "move right" assert_msg
 buf buf 1 + 23 memmove
 buf buf 24 memmove
 buf "0123456789abcdefABCDEFGG" 24 memeq? "move left" assert_msg
+
+func count_chars ptr@CharTest : int64 in
+    let test
+    0 let n
+    0 let i
+
+    while i 256 < do
+        if i char test () then n 1 + let n end
+        i 1 + let i
+    end
+
+    n
+end
+
+functype CharTest char : bool end
+CharTest.isalnum? count_chars 62 = CharTest.isxdigit? count_chars 22 = && assert
+CharTest.ispunct? count_chars 32 = CharTest.isprint? count_chars 95 = && assert
+CharTest.iscntrl? count_chars 33 = assert
+'f' isxdigit? 'F' isxdigit? && 'g' isxdigit? ! && 'G' isxdigit? ! && assert
+'~' ispunct? '_' ispunct? && ' ' ispunct? ! && 127 char iscntrl? && assert
+
+0 let i
+while i 256 < do
+    i char let c
+    if c isupper? then c tolower int64 i 32 + = else c tolower c = end "tolower" assert_msg
+    if c islower? then c toupper int64 i 32 - = else c toupper c = end "toupper" assert_msg
+    i 1 + let i
+end
+
+buf "Hello, [World] 42\xc9" strcpy
+buf strlower
+buf "hello, [world] 42\xc9" streq? assert
+buf strupper
+buf "HELLO, [WORLD] 42\xc9" streq? assert
+buf "" strcpy
+buf strupper
+buf "" streq? assert

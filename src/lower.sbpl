@@ -48,6 +48,10 @@ func lower_binary ptr@Instruction int64 int64 : int64 in
     elif op '+' = op '-' = || then
         if a pointer_type? b pointer_type? || ! then TYPE_CHAR return end
 
+        if a pointee function_type? b pointee function_type? || then
+            ins "arithmetic on function pointers is not allowed" lowering_error
+        end
+
         if a pointer_type? b TYPE_INT64 = && then ins a OFFSET_PTR pointer_offset return end
 
         if a TYPE_INT64 = b pointer_type? && then ins b REVERSE_OFFSET_PTR pointer_offset return end
@@ -72,17 +76,17 @@ func find_function ptr@Instruction : int64 in
     0
 end
 
-func lower_call ptr@Instruction int64 : int64 in
-    let ins stack
+func resolve_function ptr@Instruction : int64 in
+    let ins
     ins find_function let index
 
     if index 0 = then ins "undefined symbol or function: " unresolved end
 
-    functions index + let fn
-    ins Instruction.op OP_CALL !!
-    ins Instruction.value index !!
-    ins OP_CALL stack index record_types
+    index
+end
 
+func call_types int64 ptr@Function : int64 in
+    let stack fn
     stack fn Function.arity ?? drop_types let stack
     fn Function.results ?? let i
 
@@ -92,6 +96,26 @@ func lower_call ptr@Instruction int64 : int64 in
     end
 
     stack
+end
+
+func lower_call ptr@Instruction int64 : int64 in
+    let ins stack
+    ins resolve_function let index
+    ins Instruction.op OP_CALL !!
+    ins Instruction.value index !!
+    ins OP_CALL stack index record_types
+    stack functions index + call_types
+end
+
+func lower_call_ptr ptr@Instruction int64 : int64 in
+    let ins stack
+    stack top_type pointee let kind
+    if kind function_type? ! then ins "() requires a function pointer on stack" lowering_error end
+
+    stack pop_type let stack
+    ins Instruction.value kind !!
+    ins OP_CALL_PTR stack kind record_types
+    stack kind layout_for Layout.function call_types
 end
 
 func field_owner ptr@Instruction : int64 in
@@ -120,6 +144,18 @@ func lower_field ptr@Instruction int64 int64 : int64 in
     stack pop_type field Field.kind ?? pointer_to stack origin push_value
 end
 
+func lower_reference ptr@Instruction int64 int64 : int64 in
+    let ins stack owner
+    owner layout_for Layout.name ?? strlen 1 + let prefix
+    ins Instruction.word dup ?? prefix + !!
+    ins Instruction.length dup ?? prefix - !!
+
+    ins Instruction.value ins resolve_function !!
+    ins Instruction.op PUSH_FUNCTION !!
+    ins PUSH_FUNCTION stack owner record_types
+    stack owner pointer_to push_type
+end
+
 func whole_struct_error ptr@Instruction string int64 : in
     let ins message kind
     ins lowering_diagnostic message eprints kind layout_for Layout.name ?? eputs 1 exit
@@ -131,6 +167,7 @@ func lower_instruction ptr@Instruction int64 ptr@Binding int64 : int64 in
 
     if op IDENT = then
         ins field_owner let owner
+        if owner function_type? then ins stack owner lower_reference return end
         if owner then ins stack owner lower_field return end
 
         bindings head ins lookup let slot
@@ -144,6 +181,8 @@ func lower_instruction ptr@Instruction int64 ptr@Binding int64 : int64 in
         ins Instruction.value entry Binding.slot ?? !!
         stack entry Binding.kind ?? entry Binding.origin ?? push_value return
     end
+
+    if op OP_CALL_PTR = then ins stack lower_call_ptr return end
 
     if op PUSH_INT = op OP_ARGC = || then
         stack TYPE_INT64 push_type return
@@ -189,6 +228,7 @@ func lower_instruction ptr@Instruction int64 ptr@Binding int64 : int64 in
         if stack top_type pointer_type? ! then ins "?? requires ptr@T on stack" lowering_error end
 
         stack top_type pointee let kind
+        if kind function_type? then ins "cannot dereference a function pointer (call it with ())" lowering_error end
         if kind struct_type? then ins "cannot load whole struct " kind whole_struct_error end
         if kind TYPE_ANY = then ins "cannot dereference ptr@any (cast to a concrete ptr@T first)" lowering_error end
 
@@ -201,6 +241,7 @@ func lower_instruction ptr@Instruction int64 ptr@Binding int64 : int64 in
         rest top_type let target
 
         if target pointer_type? ! then ins "!! requires (value, ptr@value_type) on stack" lowering_error end
+        if target pointee function_type? then ins "cannot store through a function pointer" lowering_error end
         if target pointee struct_type? then ins "cannot store whole struct " target pointee whole_struct_error end
         if target pointee TYPE_ANY = then ins "cannot store through ptr@any (cast ptr to ptr@T first)" lowering_error end
 

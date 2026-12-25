@@ -17,6 +17,7 @@ define TOK_FLOAT 7
 
 define OP_READ 'R'
 define OP_WRITE 'M'
+define OP_CALL_PTR '4'
 
 define OP_NE 'N'
 define OP_LE 'L'
@@ -322,6 +323,11 @@ func lex_token ptr@Lexer ptr@Token : bool in
     elif c '?' = start 1 + ?? '?' = && then
         tok Token.kind TOK_OP !!
         tok Token.op OP_READ !!
+        lexer advance lexer advance
+
+    elif c '(' = start 1 + ?? ')' = && then
+        tok Token.kind TOK_OP !!
+        tok Token.op OP_CALL_PTR !!
         lexer advance lexer advance
 
     elif c isdigit? c '-' = start 1 + ?? isdigit? && || then

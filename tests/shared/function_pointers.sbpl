@@ -1,0 +1,93 @@
+include "stdio.sbpl"
+
+struct Shape in
+    size int64
+    area ptr@Unary
+end
+
+functype Unary int64 : int64 end
+functype Compare ptr@any ptr@any : bool end
+functype Split int64 int64 : int64 int64 end
+functype Action : end
+functype Chain int64 ptr@Chain : int64
+end
+
+func square int64 : int64 in dup * end
+func double int64 : int64 in dup + end
+
+func shorter? string string : bool in
+    let a b
+    a strlen b strlen <
+end
+
+func pick ptr@any ptr@any ptr@Compare : ptr@any in
+    let a b before?
+    if a b before? () then a else b end
+end
+
+"three" "two" Compare.shorter? pick ptr@char puts
+"a" "two" Compare.shorter? pick ptr@char puts
+
+; Values below the pointer survive the call, and a small function still has a body.
+100 7 5 square Unary.square () + + print
+
+func apply_all ptr@ptr@Unary int64 int64 : int64 in
+    let table n value
+    0 let i
+    while i n < do
+        value table i + ?? () let value
+        i 1 + let i
+    end
+    value
+end
+
+[ Unary.double Unary.square Unary.double ] 3 apply_all print
+
+var shape Shape
+shape Shape.size 6 !!
+shape Shape.area Unary.square !!
+shape Shape.size ?? shape Shape.area ?? () print
+
+func divide int64 int64 : int64 int64 in
+    let a b
+    a b / a b %
+end
+
+func split_sum int64 int64 ptr@Split : int64 in () + end
+
+17 5 Split.divide split_sum print
+
+func hello : in "hello" puts end
+
+var action ptr@Action
+action NULL ptr@Action !!
+if action ?? NULL = then
+    Action.hello let run
+    run ()
+end
+
+Unary.square Unary.square = print
+Unary.square Unary.double = print
+Unary.double ptr@any ptr@Unary 21 swap () print
+
+; visit looks inlinable, but its bindings must survive reentry through the pointer.
+func visit int64 ptr@Unary : int64 in
+    let n f
+    n f () n +
+end
+
+func descend int64 : int64 in
+    let n
+    if n 0 <= then 0 return end
+    n 1 - Unary.descend visit
+end
+
+5 descend print
+
+func count_down int64 ptr@Chain : int64 in
+    let n self
+    if n 0 = then 0 return end
+    n n 1 - self self () +
+end
+
+4 Chain.count_down Chain.count_down () print

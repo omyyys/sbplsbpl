@@ -1,0 +1,5 @@
+functype Unary int64 : int64 end
+functype Action : end
+func same int64 : int64 in end
+5 Unary.same () print
+Unary.same ptr@Action ()

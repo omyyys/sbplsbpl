@@ -1,0 +1,2 @@
+struct Item in callback Unary end
+functype Unary int64 : int64 end

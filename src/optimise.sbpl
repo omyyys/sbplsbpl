@@ -5,6 +5,7 @@ define OPERAND_INT 1
 define OPERAND_STRING 2
 define OPERAND_SLOT 3
 define OPERAND_REGISTER 4
+define OPERAND_FUNCTION 5
 
 ; Two spare registers let an instruction load its operands without spilling
 define OPERAND_LIMIT 6
@@ -72,7 +73,8 @@ func emit_operand ptr@Operand : in
     if entry OPERAND_REGISTER operand_is? then value register_name emit
     elif entry OPERAND_SLOT operand_is? then "qword " emit bindings value emit_slot
     else
-        if entry OPERAND_STRING operand_is? then "str_" emit end
+        if entry OPERAND_STRING operand_is? then "str_" emit
+        elif entry OPERAND_FUNCTION operand_is? then "fn_" emit end
         value number
     end
 end
@@ -590,7 +592,7 @@ declare inline_costs int64 LIMIT
 func straight_line? char : bool in
     let op
     op starts_condition? op unconditional_jump? || op storage_op? ||
-    op OP_THEN = || op OP_DO = || op OP_END = || !
+    op OP_THEN = || op OP_DO = || op OP_END = || op OP_CALL_PTR = || !
 end
 
 func measure_inline int64 : in
@@ -617,7 +619,7 @@ func measure_inline int64 : in
     inline_costs index + cost !!
 end
 
-; Calling only earlier inlined functions rules out recursion, so their bindings can be static
+; Calling only earlier inlined functions, never a pointer, rules out recursion, so their bindings can be static
 func find_inlines : in
     1 let index
 

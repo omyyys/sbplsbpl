@@ -265,6 +265,7 @@ func emit_operation ptr@Instruction : in
 
     if op PUSH_INT = op PUSH_CHAR = || then OPERAND_INT value push_operand
     elif op PUSH_STRING = then OPERAND_STRING value push_operand
+    elif op PUSH_FUNCTION = then OPERAND_FUNCTION value push_operand
 
     elif op OP_ARGC = then "mov" "[__argc__]" push_result
     elif op OP_ARGV = then "mov" "[__argv__]" push_result
@@ -276,6 +277,14 @@ func emit_operation ptr@Instruction : in
             flush_operands
             "    call fn_" value "" indexed
         end
+
+    elif op OP_CALL_PTR = then
+        1 require_operands
+        1 flush_below
+        1 operand let target
+        if target OPERAND_INT operand_is? then target load_register end
+        "    call " emit target emit_operand "" line
+        1 drop_operands
 
     elif op OP_RETURN = then
         flush_operands
@@ -540,7 +549,8 @@ func generate_nasm int64 ptr@Instruction ptr@Binding : in
     while index function_count ?? <= do
         functions index + let fn
         fn Function.start ?? 1 + let start
-        if reachable start + ?? 0 != inline_ends index + ?? 0 = && then
+        inline_ends index + ?? 0 = fn Function.referenced ?? || let needed
+        if reachable start + ?? 0 != needed && then
             index emit_function
             start fn Function.finish ?? 1 + code bindings emit_body
         end

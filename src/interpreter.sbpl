@@ -200,6 +200,20 @@ func enter_call ptr@Frame ptr@Function int64 ptr@Instruction : ptr@Frame in
     frame
 end
 
+func pointer_target ptr@Instruction int64 : ptr@Function in
+    let ins index
+    ins Instruction.value ?? layout_for Layout.function let expected
+
+    if index 0 > index function_count ?? <= && then
+        functions index + let fn
+        fn Function.arity ?? expected Function.arity ?? = let matches
+        if matches fn Function.results ?? expected Function.results ?? = && then fn return end
+    end
+
+    ins Instruction.pos "invalid function pointer" runtime_error
+    NULL ptr@Function
+end
+
 func interpret int64 ptr@Instruction ptr@int64 ptr@Binding : in
     let count code sp bindings
     sp let base
@@ -242,6 +256,12 @@ func interpret int64 ptr@Instruction ptr@int64 ptr@Binding : in
             frame fn i ins enter_call let frame
             fn Function.start ?? let i
 
+        elif op OP_CALL_PTR = then
+            sp 1 - let sp
+            ins sp ?? pointer_target let fn
+            frame fn i ins enter_call let frame
+            fn Function.start ?? let i
+
         elif op OP_RETURN = then
             frame frames > "return without a caller" assert_msg
             frame Frame.caller ?? let i
@@ -278,7 +298,7 @@ func interpret int64 ptr@Instruction ptr@int64 ptr@Binding : in
         elif op OP_ELIF = op OP_ELSE = || op OP_BREAK = || then
             ins Instruction.value ?? let i
 
-        elif op PUSH_INT = op PUSH_CHAR = || then
+        elif op PUSH_INT = op PUSH_CHAR = || op PUSH_FUNCTION = || then
             sp ins Instruction.value ?? !!
             sp 1 + let sp
 

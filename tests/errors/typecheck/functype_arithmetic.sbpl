@@ -1,0 +1,3 @@
+functype Unary int64 : int64 end
+func same int64 : int64 in end
+Unary.same 1 + drop

@@ -1,0 +1,3 @@
+functype Unary int64 : int64 end
+func widen int64 : float64 in float64 end
+Unary.widen drop

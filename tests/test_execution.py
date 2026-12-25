@@ -482,13 +482,22 @@ def test_broken_pipe(compiler, tmp_path):
 
 
 @pytest.mark.native
-@pytest.mark.parametrize("name", ["float", "struct_pointers"])
+@pytest.mark.parametrize("name", ["float", "struct_pointers", "function_pointers"])
 def test_validation_preserves_assembly(name, compiler, tmp_path):
     source = SHARED / f"{name}.sbpl"
     for output, flags in [("checked", []), ("unsafe", ["--unsafe"])]:
         subprocess.run([compiler, "-s", "--keep-asm", *flags, "-o", output, source], cwd=tmp_path,
                        check=True, timeout=10)
     assert (tmp_path / "checked.asm").read_bytes() == (tmp_path / "unsafe.asm").read_bytes()
+
+
+@pytest.mark.native
+def test_null_function_pointer(compiler, tmp_path):
+    source = tmp_path / "null.sbpl"
+    source.write_text("functype Action : end\n0 ptr@Action ()\n")
+    subprocess.run([compiler, "-s", source.name], cwd=tmp_path, check=True, timeout=10)
+    result = subprocess.run([tmp_path / "null"], capture_output=True, timeout=10)
+    assert result.returncode == -signal.SIGSEGV
 
 
 @pytest.mark.native

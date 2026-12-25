@@ -93,9 +93,11 @@ end
 + print
 [ 7 8 9 ] 1 - int64?? print
 STDOUT "ok\\n" 3 sys_write print
+functype Order int64 int64 int64 : int64 int64 end
+100 1 2 3 Order.order () - + print
 '''
     source.write_text(program)
-    expected = b"104\n9\nok\n3\n"
+    expected = b"104\n9\nok\n3\n101\n"
     assert wasm("-r", "--keep-asm", source.name).stdout == expected
     assert b"$push" not in source.with_suffix(".wat").read_bytes()
 
@@ -136,6 +138,23 @@ def test_wasm_reserved_memory(operation, wasm, tmp_path):
     result = subprocess.run(["wasmtime", "reserved.wasm"], cwd=tmp_path, capture_output=True, timeout=10)
     assert result.returncode != 0
     assert b"unreachable" in result.stderr
+
+
+@pytest.mark.parametrize("pointer, error", [
+    ("0", b"uninitialized element"),
+    ("Unary.same", b"indirect call type mismatch"),
+])
+def test_wasm_function_pointer_traps(pointer, error, wasm, tmp_path):
+    source = tmp_path / "pointer.sbpl"
+    source.write_text(f'''functype Unary int64 : int64 end
+functype Action : end
+func same int64 : int64 in end
+{pointer} ptr@Action ()
+''')
+    wasm(source.name)
+    result = subprocess.run(["wasmtime", "pointer.wasm"], cwd=tmp_path, capture_output=True, timeout=10)
+    assert result.returncode != 0
+    assert error in result.stderr
 
 
 def test_target_errors(compiler, tmp_path):

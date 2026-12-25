@@ -82,7 +82,8 @@ func print_constructor int64 : in
     end
 
     if kind struct_type? then
-        "TStruct \"" eprints kind layout_for Layout.name ?? eprints "\""
+        if kind function_type? then "TFunc \"" else "TStruct \"" end eprints
+        kind layout_for Layout.name ?? eprints "\""
     elif kind TYPE_INT8 = then "TInt8"
     elif kind TYPE_INT16 = then "TInt16"
     elif kind TYPE_INT32 = then "TInt32"
@@ -139,6 +140,14 @@ func print_signature ptr@int64 int64 : in
     end
 
     "]" eprints
+end
+
+func print_effect ptr@Function : in
+    let fn
+    fn Function.inputs ?? fn Function.arity ?? print_signature
+    " : " eprints
+    fn Function.outputs ?? fn Function.results ?? print_signature
+    "" eputs
 end
 
 func underflow ptr@Instruction char int64 int64 : in
@@ -283,6 +292,36 @@ func check_call ptr@Function ptr@Instruction int64 : in
     end
 end
 
+func check_reference ptr@Instruction int64 : in
+    let ins owner
+    functions ins Instruction.value ?? + let fn
+    owner layout_for let layout
+    layout Layout.function let expected
+    fn Function.arity ?? let n
+    fn Function.results ?? let results
+    n expected Function.arity ?? = results expected Function.results ?? = && let matches
+
+    0 let i
+    while matches i n < && do
+        fn Function.inputs ?? i + ?? expected Function.inputs ?? i + ?? compatible? let matches
+        i 1 + let i
+    end
+
+    0 let i
+    while matches i results < && do
+        fn Function.outputs ?? i + ?? expected Function.outputs ?? i + ?? = let matches
+        i 1 + let i
+    end
+
+    if matches then return end
+
+    ins Instruction.pos "type error" diagnostic
+    "function " eprints ins write_name " does not match " eprints layout Layout.name ?? eputs
+    "  expected: " eprints expected print_effect
+    "  actual:   " eprints fn print_effect
+    1 exit
+end
+
 func check_binary ptr@Instruction char int64 int64 : in
     let ins op stack result
     if stack type_depth 2 < then ins op 2 stack type_depth underflow end
@@ -355,6 +394,8 @@ func validate_instruction ptr@TypeCheck : in
     check TypeCheck.detail ?? let detail
 
     if op OP_CALL = then functions detail + ins stack check_call
+    elif op OP_CALL_PTR = then detail layout_for Layout.function ins stack check_call
+    elif op PUSH_FUNCTION = then ins detail check_reference
     elif op STORE_ARRAY = then ins stack detail check_array
     elif op OP_RETURN = then functions detail + ins stack check_output
     elif op OP_IF = op OP_ELSE = || op OP_DO = || op OP_LOOP = || op loop_jump? || then

@@ -41,6 +41,7 @@ var wasm_data_end int64
 var wasm_argc bool
 var wasm_argv bool
 var wasm_envp bool
+var wasm_table bool
 
 func layout_wasm int64 ptr@Instruction : in
     let count code
@@ -64,6 +65,7 @@ func layout_wasm int64 ptr@Instruction : in
                     ins Instruction.value addr !!
                     addr ins Instruction.length ?? 1 + + let addr
                 else ins Instruction.value first Instruction.value ?? !! end
+            elif op PUSH_FUNCTION = op OP_CALL_PTR = || then wasm_table true !!
             elif op OP_ARGC = then wasm_argc true !!
             elif op OP_ARGV = then wasm_argv true !!
             elif op OP_ENVP = then wasm_envp true !!
@@ -375,6 +377,24 @@ func wasm_array int64 int64 : in
     1 wasm_results
 end
 
+func wasm_types string int64 : in
+    let name n
+    if n 0 = then return end
+
+    "    (" emit name emit
+    while n do " i64" emit n 1 - let n end
+    ")" line
+end
+
+func wasm_call_ptr int64 : in
+    layout_for Layout.function let fn
+    "    i32.wrap_i64 call_indirect" line
+    if dynamic_stack ?? then return end
+
+    "param" fn Function.arity ?? wasm_types
+    "result" fn Function.results ?? wasm_types
+end
+
 func wasm_operation ptr@Instruction : in
     let ins
     ins Instruction.op ?? let op
@@ -387,11 +407,18 @@ func wasm_operation ptr@Instruction : in
         return
     end
 
+    if op OP_CALL_PTR = dynamic_stack ?? && then
+        1 wasm_operands
+        value wasm_call_ptr
+        return
+    end
+
     ins stack_effect let inputs outputs
     inputs wasm_operands
 
-    if op PUSH_INT = op PUSH_CHAR = || op PUSH_STRING = || then "    i64.const " value "" indexed
+    if op PUSH_INT = op PUSH_CHAR = || op PUSH_STRING = || op PUSH_FUNCTION = || then "    i64.const " value "" indexed
     elif op OP_CALL = then "    call $fn_" value "" indexed
+    elif op OP_CALL_PTR = then value wasm_call_ptr
     elif op OP_ARGC = then "    global.get $argc" line
     elif op OP_ARGV = then "    global.get $argv" line
     elif op OP_ENVP = then "    global.get $envp" line
@@ -481,11 +508,7 @@ func wasm_signature int64 int64 : in
         i 1 + let i
     end
 
-    if results then
-        "    (result" emit
-        while results do " i64" emit results 1 - let results end
-        ")" line
-    end
+    "result" results wasm_types
 end
 
 func wasm_body int64 int64 ptr@Instruction ptr@Binding int64 : in
@@ -616,6 +639,7 @@ func generate_wat int64 ptr@Instruction ptr@Binding : in
         i 1 + let i
     end
     "  (memory (export \"memory\") " wasm_data_end ?? 65535 + 65536 / ")" indexed
+    if wasm_table ?? then "  (table " function_count ?? 1 + " funcref)" indexed end
     if dynamic_stack ?? then wasm_stack end
     if wasm_frames ?? wasm_argv ?? || wasm_envp ?? || wasm_calls 1 + ?? || then wasm_reserve end
     wasm_runtime
@@ -632,6 +656,10 @@ func generate_wat int64 ptr@Instruction ptr@Binding : in
         functions index + let fn
         fn Function.start ?? 1 + let start
         if reachable start + ?? then
+            if fn Function.referenced ?? then
+                "  (elem (i32.const " emit index number ") $fn_" index ")" indexed
+            end
+
             fn Function.finish ?? 1 + let finish
             fn Function.arity ?? let arity
             if dynamic_stack ?? then 0 let arity end

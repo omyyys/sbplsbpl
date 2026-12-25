@@ -17,6 +17,7 @@ struct Layout in
     count int64
     alignment int64
     size int64
+    function Function
 end
 
 declare layouts Layout LIMIT
@@ -30,6 +31,13 @@ func struct_type? int64 : bool in
 end
 
 func layout_for int64 : ptr@Layout in TYPE_STRUCT - layouts + end
+
+func function_type? int64 : bool in
+    let kind
+    if kind struct_type? ! then false return end
+
+    kind layout_for Layout.function Function.outputs ?? NULL !=
+end
 
 func type_size int64 : int64 in
     let kind
@@ -93,19 +101,35 @@ func struct_error ptr@Position string string : in
     pos "error" diagnostic message eprints name eputs 1 exit
 end
 
+func function_size_error ptr@Position int64 : in
+    let pos kind
+    pos "error" diagnostic
+    "function type has no size (use ptr@" eprints kind layout_for Layout.name ?? eprints ")" eputs 1 exit
+end
+
+func declare_layout ptr@Lexer string string : ptr@Layout in
+    let lexer invalid duplicate
+    var tok Token
+    lexer tok expect_name
+    tok 0 struct_id let kind
+    kind layout_for let layout
+    layout Layout.name ?? let name
+
+    if name "any" streq? name '.' strcontains? || name '@' strcontains? || then
+        tok Token.pos invalid name struct_error
+    end
+    if layout Layout.fields ?? NULL != kind function_type? || then
+        tok Token.pos duplicate name struct_error
+    end
+
+    layout Layout.pos tok Token.pos sizeof@Position memcpy
+    layout
+end
+
 func parse_struct ptr@Lexer : in
     let lexer
     var tok Token
-    lexer tok expect_name
-    tok 0 struct_id layout_for let layout
-    layout Layout.name ?? let name
-    if name "any" streq? name '.' strcontains? || name '@' strcontains? || then
-        tok Token.pos "invalid struct name: " name struct_error
-    end
-    if layout Layout.fields ?? NULL != then
-        tok Token.pos "duplicate struct: " name struct_error
-    end
-    layout Layout.pos tok Token.pos sizeof@Position memcpy
+    lexer "invalid struct name: " "duplicate struct: " declare_layout let layout
     layout Layout.fields fields field_count ?? + !!
 
     if lexer tok lex ! then lexer Lexer.pos "expected TokIn but got TokEOF" lexer_error end
@@ -177,6 +201,7 @@ end
 
 func build_layout ptr@Layout ptr@Layout : in
     let layout parent
+    if layout Layout.fields ?? NULL = then return end
     if layout Layout.size ?? -1 = then layout parent report_cycle end
     if layout Layout.size ?? then return end
 
@@ -190,6 +215,7 @@ func build_layout ptr@Layout ptr@Layout : in
         field Field.kind ?? let kind
         if kind struct_type? then
             kind layout_for let nested
+            if kind function_type? then layout Layout.pos kind function_size_error end
             nested layout build_layout
             nested Layout.alignment ??
         else
@@ -219,7 +245,8 @@ func resolve_layouts ptr@Instruction int64 : in
     0 let i
     while i layout_count ?? < do
         layouts i + let layout
-        if layout Layout.fields ?? NULL = then
+        TYPE_STRUCT i + function_type? let function
+        if layout Layout.fields ?? NULL = function ! && then
             layout Layout.first let tok
             if tok parse_word OP_SIZEOF = then
                 tok Token.pos "unknown struct: " layout Layout.name ?? struct_error
@@ -229,7 +256,8 @@ func resolve_layouts ptr@Instruction int64 : in
             "" eputs 1 exit
         end
         if layout Layout.signature Position.line ?? then
-            layout Layout.signature "error" diagnostic "struct " eprints
+            layout Layout.signature "error" diagnostic
+            if function then "function type " else "struct " end eprints
             layout Layout.name ?? eprints " must be passed by pointer" eputs 1 exit
         end
         i 1 + let i
@@ -244,7 +272,16 @@ func resolve_layouts ptr@Instruction int64 : in
     0 let i
     while i count < do
         code i + let ins
-        if ins Instruction.op ?? OP_SIZEOF = then
+        ins Instruction.op ?? let op
+
+        if op OP_VAR = op OP_DECLARE = || then
+            ins 1 + Instruction.value ?? let kind
+            if kind function_type? then ins Instruction.pos kind function_size_error end
+
+        elif op OP_SIZEOF = then
+            if ins Instruction.value ?? function_type? then
+                ins Instruction.pos ins Instruction.value ?? function_size_error
+            end
             ins Instruction.op PUSH_INT !!
             ins Instruction.value dup ?? type_size !!
         end

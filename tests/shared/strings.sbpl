@@ -7,6 +7,13 @@ text 'a' strchr text = text 'a' strrchr text 3 + = && assert
 text '\0' strchr NULL = text '\0' strrchr NULL = && assert
 text 'z' strcontains? ! text 'z' strrchr NULL = && assert
 
+text "abca" strcmp 0 = "abc" text strcmp -1 = && assert
+"\xff" "z" strcmp 1 = "unsigned byte order" assert_msg
+"src/main.sbpl" "src/" strprefix? "src/main.sbpl" ".sbpl" strsuffix? && assert
+"a/b" "b" strprefix? ! "a/b" "a" strsuffix? ! && assert
+"ab" "abc" strprefix? ! "ab" "cab" strsuffix? ! && assert
+text "" strprefix? text "" strsuffix? && assert
+
 text 97 7 memchr text = text 97 7 memrchr text 5 + = && assert
 text 0 4 memchr NULL = text 0 5 memrchr text 4 + = && assert
 text 97 0 memchr NULL = text 97 0 memrchr NULL = && assert
@@ -20,6 +27,28 @@ buf "def" strcat
 buf "abcadef" streq? assert
 buf "" strcpy
 buf strlen 0 = assert
+
+declare line char 17
+line " \tkey = a = b \r\n" 17 try_strcpy assert
+line '=' strsplit_once let value
+line strtrim
+value strtrim
+line "key" streq? value "a = b" streq? && "split once and trim" assert_msg
+line '=' strsplit_once NULL = line "key" streq? && assert
+line " \t\r\n" strcpy
+line strtrim
+line "" streq? assert
+line "," strcpy
+line ',' strsplit_once line 1 + = line "" streq? && assert
+
+declare small char 5
+small "ab" 5 try_strcpy assert
+small "cde" 5 try_strcat ! small "ab" streq? && assert
+small small 5 try_strcat small "abab" streq? && "exact fit" assert_msg
+small "12345" 5 try_strcpy ! small "abab" streq? && assert
+small "" 0 try_strcpy ! small 0 strnlen 0 = && assert
+small 4 + 'x' !!
+small 5 strnlen 5 = small "" 5 try_strcat ! && "unterminated buffer" assert_msg
 
 "0123456789abcdefABCDEFGH" let data
 0 let n

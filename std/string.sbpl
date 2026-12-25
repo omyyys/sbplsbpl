@@ -117,6 +117,14 @@ func strlen string : int64 in
     p str -
 end
 
+func strnlen string int64 : int64 in
+    let str limit
+    if limit 0 <= then 0 return end
+
+    str 0 limit memchr let terminator
+    if terminator NULL = then limit else terminator str - end
+end
+
 func strcpy string string : in
     let dest src
 
@@ -143,9 +151,65 @@ func streq? string string : bool in
     true
 end
 
+func strcmp string string : int64 in
+    let a b
+
+    while true do
+        a ?? b ?? let x y
+        if x y < then -1 return end
+        if x y > then 1 return end
+        if x '\0' = then break end
+
+        a 1 + b 1 + let a b
+    end
+
+    0
+end
+
+func strprefix? string string : bool in
+    let str prefix
+
+    while prefix ?? do
+        if str ?? prefix ?? != then false return end
+        str 1 + prefix 1 + let str prefix
+    end
+
+    true
+end
+
+func strsuffix? string string : bool in
+    let str suffix
+    suffix strlen let n
+    if n 0 = then true return end
+
+    str strlen n - let offset
+    if offset 0 < then false return end
+    str offset + suffix n memeq?
+end
+
 func strcat string string : in
     let dest src
     dest dest strlen + src strcpy
+end
+
+; Capacity includes the terminator. Failure leaves dest unchanged.
+func try_strcpy string string int64 : bool in
+    let dest src capacity
+    if capacity 0 <= dest NULL = || src NULL = || then false return end
+
+    src capacity strnlen let n
+    if n capacity = then false return end
+    dest src n 1 + memmove
+    true
+end
+
+func try_strcat string string int64 : bool in
+    let dest src capacity
+    if capacity 0 <= dest NULL = || then false return end
+
+    dest capacity strnlen let n
+    if n capacity = then false return end
+    dest n + src capacity n - try_strcpy
 end
 
 func strchr string char : ptr@char in
@@ -179,6 +243,15 @@ end
 
 func strcontains? string char : bool in
     strchr NULL ptr@char !=
+end
+
+; Terminate the first field in place and return the rest, or NULL if unsplit.
+func strsplit_once string char : string in
+    strchr let sep
+    if sep NULL = then NULL ptr@char return end
+
+    sep '\0' !!
+    sep 1 +
 end
 
 func strstr string string : ptr@char in
@@ -273,10 +346,28 @@ func strrev string : in
     end
 end
 
+func __str_space? char : bool in
+    dup isspace? swap '\r' = ||
+end
+
 func __skip_space__ string : string in
     let s
-    while s ?? isspace? s ?? '\r' = || do s 1 + let s end
+    while s ?? __str_space? do s 1 + let s end
     s
+end
+
+func strtrim string : in
+    let str
+    str __skip_space__ let start
+    start strlen let n
+
+    while n 0 > do
+        if start n 1 - + ?? __str_space? ! then break end
+        n 1 - let n
+    end
+
+    str start n memmove
+    str n + '\0' !!
 end
 
 ; Returns value followed by success flag

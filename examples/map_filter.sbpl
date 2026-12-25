@@ -1,8 +1,5 @@
 include "array.sbpl"
 
-functype Unary int64 : int64 end
-functype Predicate int64 : bool end
-
 func square int64 : int64 in
     dup *
 end
@@ -11,54 +8,22 @@ func even? int64 : bool in
     2 % 0 =
 end
 
-func int_at ptr@Array int64 : int64 in
-    array& ptr@int64 ??
+func half int64 : float64 in
+    float64 2.0 /
 end
 
-func push_int ptr@Array int64 : in
-    var value int64
-    value swap !!
-    value arraypush
+func add int64 int64 : int64 in
+    +
 end
 
-func map ptr@Unary ptr@Array ptr@Array : in
-    let f src dest
-    src dest != "map: source and destination must differ" assert_msg
-    dest sizeof(int64) arrayinit
-
-    0 let i
-
-    while i src arraylen < do
-        dest src i int_at f () push_int
-
-        i 1 + let i
-    end
-end
-
-func filter ptr@Predicate ptr@Array ptr@Array : in
-    let f src dest
-    src dest != "filter: source and destination must differ" assert_msg
-    dest sizeof(int64) arrayinit
-
-    0 let i
-
-    while i src arraylen < do
-        src i int_at let x
-
-        if x f () then dest x push_int end
-
-        i 1 + let i
-    end
-end
-
-func print_ints ptr@Array : in
+func print_ints ptr@Array@int64 : in
     let xs
     "[ " prints
 
     0 let i
 
     while i xs arraylen < do
-        xs i int_at printi64 " " prints
+        xs i array& ?? printi64 " " prints
 
         i 1 + let i
     end
@@ -66,15 +31,16 @@ func print_ints ptr@Array : in
     "]" puts
 end
 
-var xs Array
-var squares Array
-var evens Array
+var xs Array@int64
+var squares Array@int64
+var evens Array@int64
+var halves Array@float64
 
-xs sizeof(int64) arrayinit
 xs [ 1 2 3 4 5 ] arrayappend
 
-Unary.square xs squares map
-Predicate.even? squares evens filter
+Mapper.square xs squares arraymap
+Predicate.even? squares evens arrayfilter
+Mapper.half xs halves arraymap
 
 "numbers: " prints
 xs print_ints
@@ -85,6 +51,13 @@ squares print_ints
 "even squares: " prints
 evens print_ints
 
+"sum of squares: " prints
+Folder.add 0 squares arrayfold print
+
+"half of the first: " prints
+halves 0 array& ?? putf64
+
 xs arrayfree
 squares arrayfree
 evens arrayfree
+halves arrayfree

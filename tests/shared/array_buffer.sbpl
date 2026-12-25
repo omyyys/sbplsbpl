@@ -23,25 +23,57 @@ b 'a' bufpush
 b bufstr "a" streq? "reuse buffer" assert_msg
 b buffree
 
-var a Array
-a sizeof(int64) arrayinit
+var a Array@int64
+a arraylen 0 = "empty array" assert_msg
 a [ 10 20 30 ] arrayappend
-a 1 array& ptr@int64 42 !!
-a a 1 array& arraypush
-a arraylen 4 = "element count" assert_msg
-a 0 array& ptr@int64 ?? 10 = "first element" assert_msg
+a 1 array& 42 !!
+a a 0 array& 1 arrayappend
+a a 1 array& ?? arraypush
+a arraylen 5 = "element count" assert_msg
 var value int64
 a value arraypop value ?? 42 = && "push a copy" assert_msg
+a value arraypop value ?? 10 = && "append from the array itself while growing" assert_msg
 a value arraypop value ?? 30 = && "pop in reverse order" assert_msg
 a arrayclear
 a value arraypop ! value ?? 30 = && "empty pop leaves destination alone" assert_msg
 
-struct Point in x int64 y int64 end
+struct Point in x int64 y int8 end
 var p Point
-a sizeof@Point arrayinit
-p Point.y 7 !!
-a p arraypush
-p Point.y 8 !!
-a 0 array& ptr@Point Point.y ?? 7 = "copy a struct" assert_msg
+var points Array@Point
+p Point.y 7 int8 !!
+points p 1 arrayappend
+p Point.y 8 int8 !!
+points p 1 arrayappend
+points 0 array& Point.y ?? 7 int8 = "copy a struct" assert_msg
+points p arraypop points arraylen 1 = && "remove one whole struct" assert_msg
+
+var words Array@string
+words "one" arraypush
+words "three" arraypush
+words 1 array& ?? "three" streq? "store pointers" assert_msg
+
+func long? string : bool in strlen 3 > end
+func narrow int64 : uint8 in uint8 end
+func total float64 uint8 : float64 in int64 float64 + end
+
+var lengths Array@int64
+var long Array@string
+var bytes Array@uint8
+Mapper.strlen words lengths arraymap
+lengths arraylen 2 = lengths 1 array& ?? 5 = && "map to another type" assert_msg
+Predicate.long? words long arrayfilter
+long arraylen 1 = long 0 array& ?? "three" streq? && "filter" assert_msg
+
+a [ 255 256 3 ] arrayappend
+Mapper.narrow a bytes arraymap
+Mapper.narrow a bytes arraymap
+bytes arraylen 3 = "map replaces the destination" assert_msg
+Folder.total 0.5 bytes arrayfold 258.5 = "fold to another type" assert_msg
+
 a arrayfree
+points arrayfree
+words arrayfree
+lengths arrayfree
+long arrayfree
+bytes arrayfree
 malloc_validate "heap after freeing array and buffer" assert_msg

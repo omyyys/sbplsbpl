@@ -1,61 +1,90 @@
 include "buffer.sbpl"
 
-struct Array in
+struct Array@T in
     storage Buffer
-    width int64
 end
 
-func arrayinit ptr@Array int64 : in
-    let a width
-    width 0 > "arrayinit: invalid element size" assert_msg
-    a Array.storage bufclear
-    a Array.width width !!
+functype Mapper@A@B A : B end
+functype Predicate@T T : bool end
+functype Folder@T@R R T : R end
+
+func arraylen@T ptr@Array@T : int64 in
+    Array.storage buflen sizeof@T /
 end
 
-func __array_width__ ptr@Array : int64 in
-    Array.width ??
-    dup 0 > "array: call arrayinit first" assert_msg
-end
-
-func arraylen ptr@Array : int64 in
-    let a
-    a Array.storage buflen a __array_width__ /
-end
-
-; The returned address is valid until the array grows or the element is removed.
-func array& ptr@Array int64 : ptr@any in
+; The returned address is valid until the array grows or the element is removed
+func array&@T ptr@Array@T int64 : ptr@T in
     let a index
     index 0 >= index a arraylen < && "array: index out of bounds" assert_msg
-    a Array.storage Buffer.data ?? index a Array.width ?? * + ptr@any
+    a Array.storage Buffer.data ?? ptr@T index +
 end
 
-func arrayappend ptr@Array ptr@any int64 : in
+func arrayappend@T ptr@Array@T ptr@T int64 : in
     let a src count
-    a __array_width__ let width
-    count 0 >= count MALLOC_MAX_INT width / <= && "arrayappend: invalid count" assert_msg
-    a Array.storage src count width * bufappend
+    count 0 >= count MALLOC_MAX_INT sizeof@T / <= && "arrayappend: invalid count" assert_msg
+    a Array.storage src count sizeof@T * bufappend
 end
 
-func arraypush ptr@Array ptr@any : in
-    1 arrayappend
+func arraypush@T ptr@Array@T T : in
+    var value T
+    value swap !!
+    value 1 arrayappend
 end
 
-func arraypop ptr@Array ptr@any : bool in
+func arraypop@T ptr@Array@T ptr@T : bool in
     let a dest
     a arraylen let n
     if n 0 = then false return end
     dest NULL != "arraypop: null destination" assert_msg
 
-    a Array.width ?? let width
-    dest a n 1 - array& width memmove
-    a Array.storage n 1 - width * __buf_set_length__
+    dest a n 1 - array& sizeof@T memmove
+    a Array.storage n 1 - sizeof@T * __buf_set_length__
     true
 end
 
-func arrayclear ptr@Array : in
+func arrayclear@T ptr@Array@T : in
     Array.storage bufclear
 end
 
-func arrayfree ptr@Array : in
+func arrayfree@T ptr@Array@T : in
     Array.storage buffree
+end
+
+func arraymap@A@B ptr@Mapper@A@B ptr@Array@A ptr@Array@B : in
+    let f src dest
+    src ptr@any dest ptr@any != "arraymap: source and destination must differ" assert_msg
+    dest arrayclear
+
+    0 let i
+
+    while i src arraylen < do
+        dest src i array& ?? f () arraypush
+        i 1 + let i
+    end
+end
+
+func arrayfilter@T ptr@Predicate@T ptr@Array@T ptr@Array@T : in
+    let f src dest
+    src dest != "arrayfilter: source and destination must differ" assert_msg
+    dest arrayclear
+
+    0 let i
+
+    while i src arraylen < do
+        src i array& ?? let x
+        if x f () then dest x arraypush end
+        i 1 + let i
+    end
+end
+
+func arrayfold@T@R ptr@Folder@T@R R ptr@Array@T : R in
+    let f result src
+    0 let i
+
+    while i src arraylen < do
+        result src i array& ?? f () let result
+        i 1 + let i
+    end
+
+    result
 end

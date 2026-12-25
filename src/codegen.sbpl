@@ -391,6 +391,7 @@ func layout_frames int64 ptr@Instruction ptr@Binding : in
 
         if op OP_FUNC = then
             ins Instruction.value ?? let fn
+            if functions fn + generic? then functions fn + Function.finish ?? let i end
             if wasm_target ?? ! then frame_sizes fn + functions fn + Function.locals ?? 8 * !! end
 
         elif op storage_op? then

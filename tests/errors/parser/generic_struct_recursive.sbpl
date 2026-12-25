@@ -1,0 +1,6 @@
+struct List@T in
+    value T
+    rest List@T
+end
+
+var list List@int64

@@ -1,0 +1,6 @@
+func max@T T T : T in
+    let a b
+    if a b > then a else b end
+end
+
+3 4.0 max print

@@ -1,0 +1,208 @@
+include "stdio.sbpl"
+
+struct Point in
+    x int64
+    y int8
+end
+
+functype Compare ptr@any ptr@any : bool end
+functype Unary int64 : int64 end
+
+func max@T T T : T in
+    let a b
+    if a b > then a else b end
+end
+
+3 9 max print
+-2.5 -7.5 max putf64
+'q' 'c' max putchar '\n' putchar
+200 uint8 100 uint8 max print
+7 2 max@int64 print
+
+; Each instance has its own element size, sign and stride.
+func sum@T ptr@T int64 : T in
+    let xs n
+    0 T let total
+    0 let i
+
+    while true do
+        if i n >= then break end
+        xs i + ?? let x
+        i 1 + let i
+        if x 0 T = then continue end
+        total x + let total
+    end
+
+    total
+end
+
+[ 1 0 2 3 ] sum print
+[ -1 int8 -2 int8 ] sum print
+[ 250 uint8 0 uint8 10 uint8 ] sum print
+[ 0.5 0.25 ] sum putf64
+
+func swap_values@T ptr@T ptr@T : in
+    let a b
+    var saved T
+    saved a ?? !!
+    a b ?? !!
+    b saved ?? !!
+end
+
+var left string
+var right string
+left "left" !!
+right "right" !!
+left right swap_values
+left ?? puts
+
+; The body sees the size of a struct, though only its address is passed.
+func copy@T ptr@T ptr@T : in
+    let dest src
+    declare buf char sizeof@T
+    buf src sizeof@T memcpy
+    dest buf sizeof@T memcpy
+end
+
+func at@T ptr@T int64 : ptr@T in + end
+
+declare points Point 2
+points Point.x 41 !!
+points Point.y 1 int8 !!
+points 1 at points copy
+points 1 at Point.x ?? points 1 at Point.y ?? int64 + print
+
+func convert@From@To From : To in To end
+
+300 convert@int64@uint8 print
+2 convert@int64@float64 putf64
+"text" convert@string@ptr@uint8 ?? print
+
+func reinterpret@To@From ptr@From : ptr@To in ptr@To end
+
+func low_byte@T T : uint8 in
+    let value
+    var slot T
+    slot value !!
+    slot reinterpret@uint8@T ??
+end
+
+0x1234 low_byte print
+-2 int16 low_byte print
+
+func length@T ptr@T : int64 in
+    let node
+    if node NULL = then 0 else 1 end
+end
+
+func count@T T int64 : int64 in
+    let x n
+    if n 0 <= then 0 return end
+    x n 1 - count 1 +
+end
+
+"a" 5 count print
+NULL length@Point points length + print
+
+; An untyped NULL takes its type from the other argument.
+func either@T ptr@T ptr@T : ptr@T in
+    let a b
+    if a NULL = then b else a end
+end
+
+NULL points either Point.x ?? print
+"first" NULL either puts
+
+func less@T ptr@T ptr@T : bool in
+    let a b
+    a ?? b ?? <
+end
+
+func smallest@T ptr@T int64 ptr@Compare : ptr@T in
+    let xs n before?
+    xs let best
+    1 let i
+
+    while i n < do
+        if xs i + best before? () then xs i + let best end
+        i 1 + let i
+    end
+
+    best
+end
+
+[ 5 3 8 ] Compare.less@int64 smallest ?? print
+[ 2.5 1.5 ] Compare.less@float64 smallest ?? putf64
+
+func same@T T : T in end
+6 Unary.same () print
+Unary.same Unary.same@int64 = print
+
+func pair@A@B A B : A B in swap end
+1 "one" pair print puts
+
+func literal@T T : int64 in
+    let x
+    [ x x x ] sum 3 T = if then 1 else 0 end
+end
+
+1 literal print 2.0 literal print
+
+functype Mapper@A@B A : B end
+functype Fold@T@R R T : R end
+
+func map@A@B ptr@A int64 ptr@B ptr@Mapper@A@B : in
+    let from n to f
+    0 let i
+    while i n < do
+        to i + from i + ?? f () !!
+        i 1 + let i
+    end
+end
+
+func fold@T@R ptr@T int64 R ptr@Fold@T@R : R in
+    let xs n result f
+    0 let i
+    while i n < do
+        result xs i + ?? f () let result
+        i 1 + let i
+    end
+    result
+end
+
+func half int64 : float64 in float64 2.0 / end
+func shout@T T : T in dup max end
+func add@A@B A B : A in A + end
+
+; A function type takes its arguments from the function, even an instance.
+declare halves float64 3
+[ 1 2 3 ] halves Mapper.half map
+halves 3 0.0 Fold.add@float64@float64 fold putf64
+[ 4 uint8 5 uint8 ] 0 Fold.add@int64@uint8 fold print
+
+; Or the function takes its arguments from the type.
+typealias Bytes Mapper@uint8@uint8
+9 uint8 Bytes.shout () print
+Bytes.shout Mapper.shout@uint8 = print
+
+functype Step@T T ptr@Step@T : T end
+
+func halt@T T ptr@Step@T : T in drop end
+
+func countdown@T T ptr@Step@T : T in
+    let x next
+    x print
+    if x 1 T <= then x next Step.halt@T () else x 1 T - next next () end
+end
+
+3 int8 Step.countdown@int8 Step.countdown@int8 () print
+
+struct Handler@T in
+    state T
+    run ptr@Fold@T@T
+end
+
+var handler Handler@float64
+handler Handler.state 1.5 !!
+handler Handler.run Fold.add@float64@float64 !!
+handler Handler.state ?? 2.0 handler Handler.run ?? () putf64

@@ -41,7 +41,7 @@ func load_program string : int64 in
         next_check checks !!
     end
 
-    count program branches bindings lower_program
+    count program branches bindings lower_program let count
     validate_pending
     count
 end

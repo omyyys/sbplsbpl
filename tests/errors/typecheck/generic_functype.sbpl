@@ -1,0 +1,5 @@
+functype Fold@T@R R T : R end
+
+func negate int64 : int64 in 0 swap - end
+
+Fold.negate

@@ -1,0 +1,1 @@
+10:3: type error: Box.value requires ptr@Box@T

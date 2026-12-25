@@ -1,0 +1,9 @@
+struct Point in
+    x int64
+end
+
+func load@T ptr@T : in ?? drop end
+func outer@T ptr@T : in load end
+
+var p Point
+p outer

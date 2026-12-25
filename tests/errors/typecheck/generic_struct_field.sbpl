@@ -1,0 +1,10 @@
+struct Box@T in
+    value T
+end
+
+struct Point in
+    x int64
+end
+
+var p Point
+p Box.value

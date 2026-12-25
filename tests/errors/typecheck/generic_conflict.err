@@ -1,0 +1,1 @@
+6:7: type error: conflicting types for T in max: int64 and float64

@@ -1,0 +1,17 @@
+9:3: note: in grow@int64, called from here
+generic_depth.sbpl:5:7: note: in grow@ptr@int64, called from here
+generic_depth.sbpl:5:7: note: in grow@ptr@ptr@int64, called from here
+generic_depth.sbpl:5:7: note: in grow@ptr@ptr@ptr@int64, called from here
+generic_depth.sbpl:5:7: note: in grow@ptr@ptr@ptr@ptr@int64, called from here
+generic_depth.sbpl:5:7: note: in grow@ptr@ptr@ptr@ptr@ptr@int64, called from here
+generic_depth.sbpl:5:7: note: in grow@ptr@ptr@ptr@ptr@ptr@ptr@int64, called from here
+generic_depth.sbpl:5:7: note: in grow@ptr@ptr@ptr@ptr@ptr@ptr@ptr@int64, called from here
+generic_depth.sbpl:5:7: note: in grow@ptr@ptr@ptr@ptr@ptr@ptr@ptr@ptr@int64, called from here
+generic_depth.sbpl:5:7: note: in grow@ptr@ptr@ptr@ptr@ptr@ptr@ptr@ptr@ptr@int64, called from here
+generic_depth.sbpl:5:7: note: in grow@ptr@ptr@ptr@ptr@ptr@ptr@ptr@ptr@ptr@ptr@int64, called from here
+generic_depth.sbpl:5:7: note: in grow@ptr@ptr@ptr@ptr@ptr@ptr@ptr@ptr@ptr@ptr@ptr@int64, called from here
+generic_depth.sbpl:5:7: note: in grow@ptr@ptr@ptr@ptr@ptr@ptr@ptr@ptr@ptr@ptr@ptr@ptr@int64, called from here
+generic_depth.sbpl:5:7: note: in grow@ptr@ptr@ptr@ptr@ptr@ptr@ptr@ptr@ptr@ptr@ptr@ptr@ptr@int64, called from here
+generic_depth.sbpl:5:7: note: in grow@ptr@ptr@ptr@ptr@ptr@ptr@ptr@ptr@ptr@ptr@ptr@ptr@ptr@ptr@int64, called from here
+generic_depth.sbpl:5:7: note: in grow@ptr@ptr@ptr@ptr@ptr@ptr@ptr@ptr@ptr@ptr@ptr@ptr@ptr@ptr@ptr@int64, called from here
+generic_depth.sbpl:5:7: type error: generic functions instantiate each other too deeply

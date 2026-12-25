@@ -1,4 +1,4 @@
-include "types.sbpl"
+include "generics.sbpl"
 include "assert.sbpl"
 
 func lowering_error ptr@Instruction string : in
@@ -81,6 +81,7 @@ func resolve_function ptr@Instruction : int64 in
     ins find_function let index
 
     if index 0 = then ins "undefined symbol or function: " unresolved end
+    if ins Instruction.value ?? 0 != functions index + generic? ! && then ins "function is not generic: " unresolved end
 
     index
 end
@@ -101,6 +102,12 @@ end
 func lower_call ptr@Instruction int64 : int64 in
     let ins stack
     ins resolve_function let index
+    functions index + let fn
+    if fn generic? then
+        if ins fn explicit_types ! then ins fn stack infer_call end
+        ins index instantiate let index
+    end
+
     ins Instruction.op OP_CALL !!
     ins Instruction.value index !!
     ins OP_CALL stack index record_types
@@ -114,8 +121,9 @@ func lower_call_ptr ptr@Instruction int64 : int64 in
 
     stack pop_type let stack
     ins Instruction.value kind !!
+    ins kind call_signature let fn
     ins OP_CALL_PTR stack kind record_types
-    stack kind layout_for Layout.function call_types
+    stack fn call_types
 end
 
 ; Returns the type before the dot and where the member name starts
@@ -137,10 +145,12 @@ end
 
 func lower_field ptr@Instruction int64 int64 int64 : int64 in
     let ins stack owner prefix
+    stack owner field_struct let owner
     owner layout_for let layout
+    layout NULL ptr@Layout build_layout
     layout ins Instruction.word ?? prefix + ins Instruction.length ?? prefix - find_field let field
 
-    if field NULL = then ins "unknown field: " unresolved end
+    if field NULL = ins Instruction.value ?? 0 != || then ins "unknown field: " unresolved end
     ins OP_FIELD stack owner record_types
     ins Instruction.op OP_FIELD !!
     ins Instruction.steps 4 char !!
@@ -153,7 +163,17 @@ func lower_reference ptr@Instruction int64 int64 int64 : int64 in
     ins Instruction.word dup ?? prefix + !!
     ins Instruction.length dup ?? prefix - !!
 
-    ins Instruction.value ins resolve_function !!
+    ins resolve_function let index
+    functions index + let fn
+    if fn generic? then
+        if ins fn explicit_types owner open_type? || ! then ins fn ins owner call_signature infer_reference end
+        ins index instantiate let index
+    end
+
+    ins owner functions index + reference_type let owner
+    ins owner call_signature drop
+
+    ins Instruction.value index !!
     ins Instruction.op PUSH_FUNCTION !!
     ins PUSH_FUNCTION stack owner record_types
     stack owner pointer_to push_type
@@ -161,7 +181,7 @@ end
 
 func whole_struct_error ptr@Instruction string int64 : in
     let ins message kind
-    ins lowering_diagnostic message eprints kind layout_for Layout.name ?? eputs 1 exit
+    ins lowering_diagnostic message eprints kind print_type "" eputs 1 exit
 end
 
 func lower_instruction ptr@Instruction int64 ptr@Binding int64 : int64 in
@@ -172,6 +192,8 @@ func lower_instruction ptr@Instruction int64 ptr@Binding int64 : int64 in
         ins field_owner let owner prefix
         if owner function_type? then ins stack owner prefix lower_reference return end
         if owner then ins stack owner prefix lower_field return end
+
+        if ins Instruction.value ?? then ins stack lower_call return end
 
         bindings head ins lookup let slot
 
@@ -731,15 +753,20 @@ func lower_body int64 ptr@Instruction ptr@Branch ptr@Binding int64 : int64 in
     head
 end
 
-func lower_program int64 ptr@Instruction ptr@Branch ptr@Binding : in
+func lower_program int64 ptr@Instruction ptr@Branch ptr@Binding : int64 in
     let count code branches bindings
+    program_size count !!
     global_names count code branches bindings 0 lower_body !!
     1 let i
 
     while i function_count ?? <= do
-        count code branches bindings i lower_body drop
+        if functions i + generic? ! then
+            current_function i !!
+            count code branches bindings i lower_body drop
+        end
         i 1 + let i
     end
 
     join_count ?? 0 = "unresolved binding joins after lowering" assert_msg
+    program_size ??
 end

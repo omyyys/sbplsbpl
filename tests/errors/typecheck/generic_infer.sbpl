@@ -1,0 +1,3 @@
+func make@T : ptr@T in 0 ptr@T end
+
+make drop

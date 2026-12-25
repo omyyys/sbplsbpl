@@ -45,6 +45,16 @@ define POINTER_STEP 4294967296
 func pointer_to int64 : int64 in POINTER_STEP + end
 func pointee int64 : int64 in POINTER_STEP - end
 func pointer_type? int64 : bool in POINTER_STEP >= end
+func type_base int64 : int64 in 0xffffffff & end
+
+; Each generic function, struct or function type owns a run of type IDs for its parameters
+define TYPE_PARAM 0x40000000
+define MAX_TYPE_PARAMS 8
+
+func type_param? int64 : bool in
+    let kind
+    kind TYPE_PARAM >= kind pointer_type? ! &&
+end
 
 define OP_ARGC 'C'
 define OP_ARGV 'V'
@@ -76,6 +86,7 @@ define FLOAT_BINARY 'Q'
 define OP_NOP '0'
 define CAST_FIXED 'a'
 define CAST_PTR 'v'
+define CAST_TYPE '7'
 define PRINT_INT 'p'
 define OP_DUP 'd'
 define OP_DROP 'D'
@@ -211,6 +222,15 @@ func syscall_arity ptr@Token : int64 in
     if n 0 < n MAX_SYSCALL_ARGS > || then -1 else n end
 end
 
+func cast_op int64 : char in
+    let kind
+    if kind pointer_type? then CAST_PTR
+    elif kind TYPE_INT64 = then CAST_INT
+    elif kind TYPE_FLOAT64 = then CAST_FLOAT
+    elif kind TYPE_CHAR = kind fixed_integer? || then CAST_FIXED
+    else IDENT end
+end
+
 func parse_word ptr@Token : char in
     let tok
 
@@ -254,12 +274,9 @@ func parse_word ptr@Token : char in
     if tok "over" word_is? then OP_OVER return end
     if tok "reach" word_is? then OP_REACH return end
 
-    tok Token.start ?? tok Token.length ?? find_alias let kind
-    if kind pointer_type? then CAST_PTR
-    elif kind TYPE_INT64 = then CAST_INT
-    elif kind TYPE_FLOAT64 = then CAST_FLOAT
-    elif kind TYPE_CHAR = kind fixed_integer? || then CAST_FIXED
-    else IDENT end
+    if tok Token.start ?? tok Token.length ?? find_type_param then CAST_TYPE return end
+
+    tok Token.start ?? tok Token.length ?? find_alias cast_op
 end
 
 func write_name ptr@Instruction : in
@@ -279,6 +296,11 @@ func parse_error ptr@Instruction string : in
     ins Instruction.pos "error" diagnostic message eputs 1 exit
 end
 
+struct TypeParam in
+    name string
+    length int64
+end
+
 struct Function in
     declaration ptr@Instruction
     previous int64
@@ -290,6 +312,14 @@ struct Function in
     results int64
     locals int64
     referenced bool
+    type_params ptr@TypeParam
+    type_param_count int64
+    instances int64
+    template int64
+    type_args ptr@int64
+    next_instance int64
+    site ptr@Instruction
+    depth int64
 end
 
 define FUNCTION_BUCKETS 1024
@@ -298,6 +328,34 @@ declare functions Function LIMIT
 var function_count int64
 declare signature_types int64 LIMIT
 var signature_size int64
+
+; The generic declaration being parsed, or zero
+var generic_index int64
+
+func add_signature_type int64 : in
+    let kind
+    if signature_size ?? LIMIT = then "too many types in function signatures" eputs 1 exit end
+    signature_types signature_size ?? + kind !!
+    signature_size dup ?? 1 + !!
+end
+
+func find_type_param string int64 : int64 in
+    let text len
+    generic_index ?? let index
+    index generic_for let fn
+    0 let i
+
+    while i fn Function.type_param_count ?? < do
+        fn Function.type_params ?? i + let param
+        if param TypeParam.length ?? len = then
+            if text param TypeParam.name ?? len memeq? then
+                index MAX_TYPE_PARAMS * i + TYPE_PARAM + return
+            end
+        end
+        i 1 + let i
+    end
+    0
+end
 
 func function_head ptr@Instruction : ptr@int64 in
     let ins
@@ -346,6 +404,32 @@ func check_name ptr@Token : in
     end
 end
 
+; A part of a longer word, such as the T in max@T
+func sub_token ptr@Token int64 int64 ptr@Token : in
+    let tok offset len part
+    part tok sizeof@Token memcpy
+    part Token.start tok Token.start ?? offset + !!
+    part Token.length len !!
+    part Token.pos Position.col dup ?? offset + !!
+end
+
+func name_length ptr@Token : int64 in
+    let tok
+    0 let i
+    while i tok Token.length ?? < do
+        if tok Token.start ?? i + ?? '@' = then break end
+        i 1 + let i
+    end
+    i
+end
+
+func check_plain_name ptr@Token : in
+    let tok
+    if tok name_length tok Token.length ?? != then
+        tok Token.pos "this name cannot contain '@'" lexer_error
+    end
+end
+
 func expect_name ptr@Lexer ptr@Token : in
     let lexer tok
     if lexer tok next_token ! then lexer Lexer.pos "expected identifier" lexer_error end
@@ -359,11 +443,11 @@ func expect_type ptr@Lexer ptr@Token : in
     if tok parse_word keyword_token NULL != then tok Token.pos "expected type" lexer_error end
 end
 
-func parse_type_after ptr@Token int64 : int64 in
-    let tok prefix
+; Returns the type that starts at an offset, and where it ends
+func parse_type_at ptr@Token int64 : int64 int64 in
+    let tok offset
     var base Token
-    base Token.start tok Token.start ?? prefix + !!
-    base Token.length tok Token.length ?? prefix - !!
+    tok offset tok Token.length ?? offset - base sub_token
     0 let layers
 
     while base pointer_word? do
@@ -372,19 +456,117 @@ func parse_type_after ptr@Token int64 : int64 in
         layers pointer_to let layers
     end
 
-    if base "int64" word_is? then layers TYPE_INT64 + return end
+    tok Token.length ?? base Token.length ?? - let start
+    base name_length let len
+    base Token.length len !!
+    start len + let finish
+    if len 0 = then base Token.pos "expected type after '@'" lexer_error end
+
+    if base "int64" word_is? then layers TYPE_INT64 + finish return end
+    if base "any" word_is? then layers TYPE_ANY + finish return end
+    if base "float64" word_is? then layers TYPE_FLOAT64 + finish return end
+
     base fixed_type let kind
-    if kind then layers kind + return end
-    if base "any" word_is? then layers TYPE_ANY + return end
-    if base "float64" word_is? then layers TYPE_FLOAT64 + return end
+    if kind 0 = then base Token.start ?? len find_type_param let kind end
+    if kind 0 = then base Token.start ?? len find_alias let kind end
 
-    base Token.start ?? base Token.length ?? find_alias let kind
-    if kind then layers kind + return end
+    if kind 0 = then
+        tok start len struct_id let kind
+        kind layout_for Layout.function let fn
+        fn Function.type_param_count ?? let n
 
-    tok tok Token.length ?? base Token.length ?? - struct_id layers +
+        if n then
+            signature_size ?? let mark
+            tok finish n parse_type_args let list finish
+            signature_types list + let args
+            if args 1 - ?? n != then
+                tok Token.pos "error" diagnostic
+                tok Token.start ?? start + len n args 1 - ?? type_count_error
+            end
+            fn Function.template ?? args struct_instance let kind
+            signature_size mark !!
+        end
+    end
+
+    layers kind + finish
+end
+
+func parse_type_after ptr@Token int64 : int64 in
+    let tok prefix
+    tok prefix parse_type_at let kind finish
+
+    if finish tok Token.length ?? != then
+        tok Token.pos
+        kind type_base let base
+        if base undeclared? then
+            "unknown generic type, declare it before its first use: "
+        else "too many type arguments: " end
+        tok Token.start ?? tok Token.length ?? copy_text struct_error
+    end
+    kind
 end
 
 func parse_type ptr@Token : int64 in 0 parse_type_after end
+
+; Stores a count followed by at most n types, and returns the index after the count
+func parse_type_args ptr@Token int64 int64 : int64 int64 in
+    let tok offset n
+    declare args int64 MAX_TYPE_PARAMS
+    0 let count
+
+    while count n < offset tok Token.length ?? < && do
+        var rest Token
+        offset 1 + let offset
+        tok offset tok Token.length ?? offset - rest sub_token
+        rest 0 parse_type_at let kind finish
+        args count + kind !!
+        count 1 + let count
+        offset finish + let offset
+    end
+
+    count add_signature_type
+    signature_size ?? let list
+    0 let i
+    while i count < do
+        args i + ?? add_signature_type
+        i 1 + let i
+    end
+    list offset
+end
+
+func parse_type_params ptr@Token int64 int64 : in
+    let tok offset index
+    index generic_for let fn
+    MAX_TYPE_PARAMS sizeof@TypeParam calloc ptr@TypeParam let params
+    if params NULL = then "sbpl: cannot allocate type parameters" eputs 1 exit end
+
+    fn Function.type_params params !!
+    fn Function.type_args signature_types signature_size ?? + !!
+    generic_index index !!
+
+    while offset tok Token.length ?? < do
+        var rest Token
+        var param Token
+        offset 1 + let offset
+        tok offset tok Token.length ?? offset - rest sub_token
+        rest 0 rest name_length param sub_token
+
+        if param Token.length ?? 0 = then param Token.pos "expected type parameter after '@'" lexer_error end
+        if param Token.start ?? param Token.length ?? find_type_param then
+            param Token.pos "duplicate type parameter" lexer_error
+        end
+        param check_name
+
+        fn Function.type_param_count ?? let n
+        if n MAX_TYPE_PARAMS = then param Token.pos "too many type parameters" lexer_error end
+
+        params n + TypeParam.name param Token.start ?? !!
+        params n + TypeParam.length param Token.length ?? !!
+        fn Function.type_param_count n 1 + !!
+        index MAX_TYPE_PARAMS * n + TYPE_PARAM + add_signature_type
+        offset param Token.length ?? + let offset
+    end
+end
 
 func signature_error ptr@Position char string : in
     let pos expected actual
@@ -444,8 +626,7 @@ func parse_types ptr@Lexer ptr@Function char : in
                 if pos Position.line ?? 0 = then pos tok Token.pos sizeof@Position memcpy end
             end
 
-            signature_types signature_size ?? + kind !!
-            signature_size dup ?? 1 + !!
+            kind add_signature_type
 
             if expected ':' != then fn Function.results else fn Function.arity end dup ?? 1 + !!
         end
@@ -455,10 +636,13 @@ end
 func parse_signature ptr@Lexer ptr@Instruction int64 : in
     let lexer ins start
     var tok Token
+    var name Token
     lexer tok expect_name
+    tok 0 tok name_length name sub_token
+    name check_name
 
-    ins Instruction.word tok Token.start ?? !!
-    ins Instruction.length tok Token.length ?? !!
+    ins Instruction.word name Token.start ?? !!
+    ins Instruction.length name Token.length ?? !!
     function_count dup ?? 1 + !!
     ins Instruction.value function_count ?? !!
     functions function_count ?? + let fn
@@ -469,13 +653,20 @@ func parse_signature ptr@Lexer ptr@Instruction int64 : in
     fn Function.previous head ?? !!
     head function_count ?? !!
 
+    generic_index 0 !!
+    if name Token.length ?? tok Token.length ?? < then
+        tok name Token.length ?? function_count ?? parse_type_params
+    end
+
     lexer fn OP_IN parse_types
 end
 
 func parse_functype ptr@Lexer : in
     let lexer
-    lexer "invalid function type name: " "duplicate type: " declare_layout let layout
+    var tok Token
+    lexer tok "invalid function type name: " "duplicate type: " declare_layout let layout
     lexer layout Layout.function OP_END parse_types
+    generic_index 0 !!
 end
 
 ; An alias must come before its first use, so every type ID is final once parsed
@@ -708,12 +899,20 @@ func read_instruction ptr@Token ptr@Instruction : in
             ins Instruction.op tok parse_word !!
             if ins Instruction.op ?? OP_SYSCALL = then ins Instruction.value tok syscall_arity !! end
             if ins Instruction.op ?? CAST_FIXED = then ins Instruction.integer tok parse_type char !! end
-            if ins Instruction.op ?? CAST_PTR = then ins Instruction.value tok parse_type !! end
+            if ins Instruction.op ?? IDENT = then ins Instruction.value 0 !! end
+            if ins Instruction.op ?? CAST_PTR = ins Instruction.op ?? CAST_TYPE = || then ins Instruction.value tok parse_type !! end
             if ins Instruction.op ?? OP_SIZEOF = then ins Instruction.value tok 7 parse_type_after !! end
         end
 
         ins Instruction.word start !!
         ins Instruction.length tok Token.length ?? !!
+
+        if ins Instruction.op ?? IDENT = tok name_length tok Token.length ?? < && then
+            ins Instruction.length tok name_length !!
+            tok tok name_length MAX_TYPE_PARAMS parse_type_args let list finish
+            if finish tok Token.length ?? != then ins "too many type arguments" parse_error end
+            ins Instruction.value list !!
+        end
     end
 end
 
@@ -723,6 +922,7 @@ func parse_storage ptr@Lexer ptr@Instruction : int64 in
     ins 1 + let name
 
     lexer tok expect_name
+    tok check_plain_name
     tok name read_instruction
 
     lexer tok expect_type
@@ -761,6 +961,7 @@ func parse ptr@Lexer ptr@Instruction : int64 in
             code binding + let keyword
 
             if ins Instruction.op ?? IDENT = tok Token.newline ?? ! && then
+                tok check_plain_name
                 keyword Instruction.value dup ?? 1 + !!
 
             else
@@ -815,6 +1016,7 @@ func parse ptr@Lexer ptr@Instruction : int64 in
             ins Instruction.op OP_RETURN !!
             ins Instruction.value active !!
             0 let active
+            generic_index 0 !!
 
         else
             code count top tok Token.newline ?? link_branch let top

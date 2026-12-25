@@ -1,0 +1,9 @@
+func grow@T ptr@T : in
+    let p
+    var q ptr@T
+    q p !!
+    q grow
+end
+
+var n int64
+n grow

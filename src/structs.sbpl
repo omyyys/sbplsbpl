@@ -1,5 +1,6 @@
 define TYPE_STRUCT 16
 define MAX_LAYOUT_SIZE 9223372036854775800
+define MAX_LAYOUT_DEPTH 64
 
 struct Field in
     name string
@@ -27,7 +28,7 @@ var field_count int64
 
 func struct_type? int64 : bool in
     let kind
-    kind TYPE_STRUCT >= kind pointer_type? ! &&
+    kind TYPE_STRUCT >= kind TYPE_PARAM < &&
 end
 
 func layout_for int64 : ptr@Layout in TYPE_STRUCT - layouts + end
@@ -36,12 +37,24 @@ func function_type? int64 : bool in
     let kind
     if kind struct_type? ! then false return end
 
-    kind layout_for Layout.function Function.outputs ?? NULL !=
+    kind struct_function let fn
+    if fn Function.template ?? then fn Function.template ?? generic_for let fn end
+    fn Function.outputs ?? NULL !=
+end
+
+func undeclared? int64 : bool in
+    let kind
+    if kind struct_type? then kind layout_for Layout.pos Position.line ?? 0 = else false end
 end
 
 func type_size int64 : int64 in
     let kind
-    if kind struct_type? then kind layout_for Layout.size ?? return end
+    if kind struct_type? then
+        kind layout_for let layout
+        layout NULL ptr@Layout build_layout
+        layout Layout.size ?? return
+    end
+
     if kind TYPE_INT8 = kind TYPE_UINT8 = || kind TYPE_CHAR = || kind TYPE_ANY = || then 1
     elif kind TYPE_INT16 = kind TYPE_UINT16 = || then 2
     elif kind TYPE_INT32 = kind TYPE_UINT32 = || then 4
@@ -88,10 +101,9 @@ func find_alias string int64 : int64 in
 end
 
 ; References and definitions share one type ID, even before the layout is known.
-func struct_id ptr@Token int64 : int64 in
-    let tok prefix
-    tok Token.start ?? prefix + let text
-    tok Token.length ?? prefix - let len
+func struct_id ptr@Token int64 int64 : int64 in
+    let tok start len
+    tok Token.start ?? start + let text
     text len find_struct let kind
     if kind then kind return end
 
@@ -126,21 +138,21 @@ end
 func function_size_error ptr@Position int64 : in
     let pos kind
     pos "error" diagnostic
-    "function type has no size (use ptr@" eprints kind layout_for Layout.name ?? eprints ")" eputs 1 exit
+    "function type has no size (use ptr@" eprints kind print_type ")" eputs 1 exit
 end
 
-func declare_layout ptr@Lexer string string : ptr@Layout in
-    let lexer invalid duplicate
-    var tok Token
+func declare_layout ptr@Lexer ptr@Token string string : ptr@Layout in
+    let lexer tok invalid duplicate
     lexer tok expect_name
-    if tok Token.start ?? tok Token.length ?? find_alias then
-        tok Token.pos duplicate tok Token.start ?? tok Token.length ?? copy_text struct_error
-    end
-    tok 0 struct_id let kind
+    tok Token.start ?? tok name_length let text len
+    if text len find_alias then tok Token.pos duplicate text len copy_text struct_error end
+
+    text len find_struct let used
+    tok 0 len struct_id let kind
     kind layout_for let layout
     layout Layout.name ?? let name
 
-    if name "any" streq? name '.' strcontains? || name '@' strcontains? || then
+    if name "any" streq? name '.' strcontains? || then
         tok Token.pos invalid name struct_error
     end
     if layout Layout.fields ?? NULL != kind function_type? || then
@@ -148,13 +160,20 @@ func declare_layout ptr@Lexer string string : ptr@Layout in
     end
 
     layout Layout.pos tok Token.pos sizeof@Position memcpy
+    if len tok Token.length ?? < then
+        if used then tok Token.pos "generic type must come before its first use: " name struct_error end
+        kind TYPE_STRUCT - LIMIT + let index
+        layout Layout.function Function.template index !!
+        layout Layout.function Function.instances index !!
+        tok len index parse_type_params
+    end
     layout
 end
 
 func parse_struct ptr@Lexer : in
     let lexer
     var tok Token
-    lexer "invalid struct name: " "duplicate struct: " declare_layout let layout
+    lexer tok "invalid struct name: " "duplicate struct: " declare_layout let layout
     layout Layout.fields fields field_count ?? + !!
 
     if lexer tok lex ! then lexer Lexer.pos "expected TokIn but got TokEOF" lexer_error end
@@ -178,10 +197,12 @@ func parse_struct ptr@Lexer : in
             if layout Layout.count ?? 0 = then
                 layout Layout.pos "struct must have at least one field" lexer_error
             end
+            generic_index 0 !!
             return
         end
 
         tok check_name
+        tok check_plain_name
         tok Token.start ?? let text
         tok Token.length ?? let len
         layout text len find_field let previous
@@ -226,11 +247,21 @@ end
 
 func build_layout ptr@Layout ptr@Layout : in
     let layout parent
-    if layout Layout.fields ?? NULL = then return end
+    if layout Layout.fields ?? NULL = then
+        if layout Layout.function Function.template ?? 0 = then return end
+        layout instance_fields
+    end
     if layout Layout.size ?? -1 = then layout parent report_cycle end
     if layout Layout.size ?? then return end
 
     layout Layout.parent parent !!
+    if parent NULL != then
+        parent Layout.function Function.depth ?? 1 + let depth
+        layout Layout.function Function.depth depth !!
+        if depth MAX_LAYOUT_DEPTH > layout Layout.function Function.template ?? 0 != && then
+            layout Layout.pos "generic struct is nested too deeply: " layout Layout.name ?? struct_error
+        end
+    end
     layout Layout.size -1 !!
     1 let alignment
     0 let size
@@ -263,13 +294,39 @@ func build_layout ptr@Layout ptr@Layout : in
     layout Layout.size size alignment align_size !!
 end
 
+; Sizes that depend on a type parameter wait until the function is instantiated
+func resolve_sizes ptr@Instruction int64 : in
+    let code count
+    0 let i
+    while i count < do
+        code i + let ins
+        ins Instruction.op ?? let op
+
+        if op OP_VAR = op OP_DECLARE = || then
+            ins 1 + Instruction.value ?? let kind
+            if kind function_type? then ins Instruction.pos kind function_size_error end
+
+        elif op OP_SIZEOF = then
+            ins Instruction.value ?? let kind
+            if kind function_type? then ins Instruction.pos kind function_size_error end
+
+            if kind open_type? ! then
+                ins Instruction.op PUSH_INT !!
+                ins Instruction.value kind type_size !!
+            end
+        end
+        i 1 + let i
+    end
+end
+
 func resolve_layouts ptr@Instruction int64 : in
     let code count
     0 let i
     while i layout_count ?? < do
         layouts i + let layout
         TYPE_STRUCT i + function_type? let function
-        if layout Layout.fields ?? NULL = function ! && then
+        layout Layout.function Function.template ?? 0 != let generic
+        if layout Layout.fields ?? NULL = function generic || ! && then
             layout Layout.first let tok
             if tok parse_word OP_SIZEOF = then
                 tok Token.pos "unknown struct: " layout Layout.name ?? struct_error
@@ -288,26 +345,10 @@ func resolve_layouts ptr@Instruction int64 : in
 
     0 let i
     while i layout_count ?? < do
-        layouts i + NULL ptr@Layout build_layout
+        layouts i + let layout
+        if layout Layout.function Function.template ?? 0 = then layout NULL ptr@Layout build_layout end
         i 1 + let i
     end
 
-    0 let i
-    while i count < do
-        code i + let ins
-        ins Instruction.op ?? let op
-
-        if op OP_VAR = op OP_DECLARE = || then
-            ins 1 + Instruction.value ?? let kind
-            if kind function_type? then ins Instruction.pos kind function_size_error end
-
-        elif op OP_SIZEOF = then
-            if ins Instruction.value ?? function_type? then
-                ins Instruction.pos ins Instruction.value ?? function_size_error
-            end
-            ins Instruction.op PUSH_INT !!
-            ins Instruction.value dup ?? type_size !!
-        end
-        i 1 + let i
-    end
+    code count resolve_sizes
 end

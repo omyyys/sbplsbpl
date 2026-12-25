@@ -23,8 +23,15 @@ func print_type int64 : in
         kind pointee let kind
     end
 
-    if kind struct_type? then kind layout_for Layout.name ??
-    elif kind TYPE_INT8 = then "int8"
+    if kind type_param? then kind print_type_param return end
+
+    if kind struct_type? then
+        kind layout_for let layout
+        layout Layout.name ?? eprints
+        layout Layout.function layout Layout.function Function.type_args ?? print_type_args return
+    end
+
+    if kind TYPE_INT8 = then "int8"
     elif kind TYPE_INT16 = then "int16"
     elif kind TYPE_INT32 = then "int32"
     elif kind TYPE_UINT8 = then "uint8"
@@ -83,7 +90,7 @@ func print_constructor int64 : in
 
     if kind struct_type? then
         if kind function_type? then "TFunc \"" else "TStruct \"" end eprints
-        kind layout_for Layout.name ?? eprints "\""
+        kind print_type "\""
     elif kind TYPE_INT8 = then "TInt8"
     elif kind TYPE_INT16 = then "TInt16"
     elif kind TYPE_INT32 = then "TInt32"
@@ -295,8 +302,7 @@ end
 func check_reference ptr@Instruction int64 : in
     let ins owner
     functions ins Instruction.value ?? + let fn
-    owner layout_for let layout
-    layout Layout.function let expected
+    owner struct_function let expected
     fn Function.arity ?? let n
     fn Function.results ?? let results
     n expected Function.arity ?? = results expected Function.results ?? = && let matches
@@ -316,7 +322,7 @@ func check_reference ptr@Instruction int64 : in
     if matches then return end
 
     ins Instruction.pos "type error" diagnostic
-    "function " eprints ins write_name " does not match " eprints layout Layout.name ?? eputs
+    "function " eprints ins write_name " does not match " eprints owner print_type "" eputs
     "  expected: " eprints expected print_effect
     "  actual:   " eprints fn print_effect
     1 exit
@@ -404,7 +410,7 @@ func validate_instruction ptr@TypeCheck : in
     elif op OP_FIELD = then
         if stack top_type detail pointer_to != then
             ins Instruction.pos "type error" diagnostic
-            ins write_name " requires ptr@" eprints detail layout_for Layout.name ?? eputs 1 exit
+            ins write_name " requires ptr@" eprints detail print_type "" eputs 1 exit
         end
 
     elif op OP_WRITE = then

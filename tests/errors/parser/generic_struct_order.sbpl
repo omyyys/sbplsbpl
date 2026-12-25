@@ -1,0 +1,5 @@
+var later Later@int64
+
+struct Later@T in
+    x T
+end

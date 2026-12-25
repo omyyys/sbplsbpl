@@ -1,0 +1,128 @@
+include "stdio.sbpl"
+
+struct Pair@A@B in
+    left A
+    right B
+end
+
+struct Array@T in
+    data ptr@T
+    len int64
+end
+
+struct Node@T in
+    value T
+    next ptr@Node@T
+end
+
+; Offsets and sizes follow the type arguments.
+sizeof@Pair@char@int64 print
+sizeof@Pair@int64@Pair@char@uint8 print
+sizeof@Array@float64 print
+
+var p Pair@char@float64
+p Pair.left 'q' !!
+p Pair.right 2.5 !!
+p Pair.left ?? putchar '\n' putchar
+p Pair.right ?? putf64
+p Pair.right int64 p int64 - print
+
+; Type arguments nest, and each struct takes as many as it needs.
+var nested Pair@Pair@uint8@int16@ptr@Array@string
+nested Pair.left Pair.right -7 int16 !!
+nested Pair.left Pair.right ?? print
+nested Pair.left Pair.left 255 uint8 !!
+nested Pair.left Pair.left ?? print
+
+func array_init@T ptr@Array@T ptr@T int64 : in
+    let xs data n
+    xs Array.data data !!
+    xs Array.len n !!
+end
+
+func array_get@T ptr@Array@T int64 : T in
+    let xs i
+    xs Array.data ?? i + ??
+end
+
+func array_map@A@B ptr@Array@A ptr@Array@B : in
+    let from to
+    0 let i
+    while i from Array.len ?? < do
+        to Array.data ?? i + from i array_get B !!
+        i 1 + let i
+    end
+    to Array.len from Array.len ?? !!
+end
+
+var ints Array@int64
+var halves Array@float64
+declare room float64 3
+ints [ 4 5 6 ] array_init
+halves room 0 array_init
+ints 2 array_get print
+ints halves array_map
+halves 1 array_get putf64
+halves Array.len ?? print
+
+nested Pair.right 0 ptr@Array@string !!
+var words Array@string
+words [ "zero" "one" ] array_init
+nested Pair.right words !!
+nested Pair.right ?? 1 array_get puts
+
+func push@T ptr@ptr@Node@T ptr@Node@T T : in
+    let head node value
+    node Node.value value !!
+    node Node.next head ?? !!
+    head node !!
+end
+
+func total@T ptr@Node@T : T in
+    let node
+    if node NULL = then 0 T else node Node.value ?? node Node.next ?? total + end
+end
+
+declare nodes Node@int32 3
+var head ptr@Node@int32
+head nodes 10 int32 push
+head nodes 1 + 20 int32 push
+head nodes 2 + 12 int32 push
+head ?? total print
+head ?? Node.next ?? Node.value ?? print
+
+; A generic function can keep generic structs in its own storage.
+func swap_pair@A@B ptr@Pair@A@B ptr@Pair@B@A : in
+    let from to
+    var copy Pair@B@A
+    copy Pair.left from Pair.right ?? !!
+    copy Pair.right from Pair.left ?? !!
+    to copy sizeof@Pair@B@A memcpy
+end
+
+var swapped Pair@float64@char
+p swapped swap_pair
+swapped Pair.left ?? putf64
+swapped Pair.right ?? putchar '\n' putchar
+
+struct Point in
+    x int64
+    y int64
+end
+
+struct Shape in
+    origin Pair@Point@char
+    corners Array@Point
+end
+
+typealias Ints Array@int64
+var shape Shape
+shape Shape.origin Pair.left Point.y 9 !!
+shape Shape.origin Pair.left Point.y ?? print
+sizeof@Shape print
+sizeof@Ints print
+ints Ints.len ?? print
+ints ptr@Ints Ints.data ?? ?? print
+
+functype Reader ptr@Array@int64 int64 : int64 end
+ints 0 Reader.array_get () print

@@ -1,0 +1,6 @@
+struct Pair@A@B in
+    left A
+    right B
+end
+
+var p Pair@int64

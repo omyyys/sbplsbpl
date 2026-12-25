@@ -26,6 +26,8 @@ end
 
 func diagnostic ptr@Position string : in
     let pos kind
+    if kind "type error" streq? then pos instance_notes end
+
     pos Position.file ?? eprints ":" eprints
     pos Position.line ?? eprint_int ":" eprints
     pos Position.col ?? eprint_int ": " eprints

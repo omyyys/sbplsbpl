@@ -14,3 +14,4 @@ sbpl_cloc.txt
 /example.sbpl
 
 *.wasm
+update_config.sh

@@ -2,12 +2,12 @@ include "generics.sbpl"
 include "assert.sbpl"
 
 func lowering_error ptr@Instruction string : in
-    swap lowering_diagnostic eputs 1 exit
+    swap lowering_diagnostic eputs abandon
 end
 
 func unresolved ptr@Instruction string : in
     let ins message
-    ins lowering_diagnostic message eprints ins write_name "" eputs 1 exit
+    ins lowering_diagnostic message eprints ins write_name "" eputs abandon
 end
 
 func pointer_offset ptr@Instruction int64 char : int64 in
@@ -50,6 +50,7 @@ func lower_binary ptr@Instruction int64 int64 : int64 in
 
         if a pointee function_type? b pointee function_type? || then
             ins "arithmetic on function pointers is not allowed" lowering_error
+            0 return
         end
 
         if a pointer_type? b TYPE_INT64 = && then ins a OFFSET_PTR pointer_offset return end
@@ -76,12 +77,50 @@ func find_function ptr@Instruction : int64 in
     0
 end
 
+func binds_name? ptr@Instruction int64 int64 : bool in
+    let name i last
+    while i last < do
+        program i + let ins
+        ins Instruction.op ?? let op
+        if op OP_LET = then ins Instruction.value ??
+        elif op OP_VAR = op OP_DECLARE = || op OP_GLOBAL = || then 1
+        else 0 end let n
+
+        while n do
+            if ins n + name same_word? then true return end
+            n 1 - let n
+        end
+        if op OP_FUNC = then functions ins Instruction.value ?? + Function.finish ?? let i end
+        i 1 + let i
+    end
+    false
+end
+
+; An error can skip the code that binds a name, which would make its uses look undefined
+func skipped_name? ptr@Instruction : bool in
+    let ins
+    if functions Function.failed ?? then
+        if ins 0 program_size ?? binds_name? then true return end
+    end
+
+    functions current_function ?? + let fn
+    if fn Function.failed ?? ! then false return end
+    ins fn Function.start ?? 1 + fn Function.finish ?? binds_name?
+end
+
 func resolve_function ptr@Instruction : int64 in
     let ins
     ins find_function let index
 
-    if index 0 = then ins "undefined symbol or function: " unresolved end
-    if ins Instruction.value ?? 0 != functions index + generic? ! && then ins "function is not generic: " unresolved end
+    if index 0 = then
+        if ins skipped_name? then abandoned true !! else ins "undefined symbol or function: " unresolved end
+        0 return
+    end
+
+    if ins Instruction.value ?? 0 != functions index + generic? ! && then
+        ins "function is not generic: " unresolved
+        0 return
+    end
 
     index
 end
@@ -102,10 +141,13 @@ end
 func lower_call ptr@Instruction int64 : int64 in
     let ins stack
     ins resolve_function let index
+    if index 0 = then stack return end
+
     functions index + let fn
     if fn generic? then
         if ins fn explicit_types ! then ins fn stack infer_call end
         ins index instantiate let index
+        if index 0 = then stack return end
     end
 
     ins Instruction.op OP_CALL !!
@@ -117,11 +159,13 @@ end
 func lower_call_ptr ptr@Instruction int64 : int64 in
     let ins stack
     stack top_type pointee let kind
-    if kind function_type? ! then ins "() requires a function pointer on stack" lowering_error end
+    if kind function_type? ! then ins "() requires a function pointer on stack" lowering_error stack return end
 
     stack pop_type let stack
     ins Instruction.value kind !!
     ins kind call_signature let fn
+    if abandoned ?? then stack return end
+
     ins OP_CALL_PTR stack kind record_types
     stack fn call_types
 end
@@ -150,7 +194,7 @@ func lower_field ptr@Instruction int64 int64 int64 : int64 in
     layout NULL ptr@Layout build_layout
     layout ins Instruction.word ?? prefix + ins Instruction.length ?? prefix - find_field let field
 
-    if field NULL = ins Instruction.value ?? 0 != || then ins "unknown field: " unresolved end
+    if field NULL = ins Instruction.value ?? 0 != || then ins "unknown field: " unresolved stack return end
     ins OP_FIELD stack owner record_types
     ins Instruction.op OP_FIELD !!
     ins Instruction.steps 4 char !!
@@ -164,6 +208,8 @@ func lower_reference ptr@Instruction int64 int64 int64 : int64 in
     ins Instruction.length dup ?? prefix - !!
 
     ins resolve_function let index
+    if index 0 = then stack return end
+
     functions index + let fn
     if fn generic? then
         if ins fn explicit_types owner open_type? || ! then ins fn ins owner call_signature infer_reference end
@@ -172,6 +218,7 @@ func lower_reference ptr@Instruction int64 int64 int64 : int64 in
 
     ins owner functions index + reference_type let owner
     ins owner call_signature drop
+    if abandoned ?? then stack return end
 
     ins Instruction.value index !!
     ins Instruction.op PUSH_FUNCTION !!
@@ -181,7 +228,7 @@ end
 
 func whole_struct_error ptr@Instruction string int64 : in
     let ins message kind
-    ins lowering_diagnostic message eprints kind print_type "" eputs 1 exit
+    ins lowering_diagnostic message eprints kind print_type "" eputs abandon
 end
 
 func lower_instruction ptr@Instruction int64 ptr@Binding int64 : int64 in
@@ -250,12 +297,12 @@ func lower_instruction ptr@Instruction int64 ptr@Binding int64 : int64 in
         stack pop_type ins Instruction.value ?? stack origin push_value return
 
     elif op OP_READ = then
-        if stack top_type pointer_type? ! then ins "?? requires ptr@T on stack" lowering_error end
-
         stack top_type pointee let kind
-        if kind function_type? then ins "cannot dereference a function pointer (call it with ())" lowering_error end
-        if kind struct_type? then ins "cannot load whole struct " kind whole_struct_error end
-        if kind TYPE_ANY = then ins "cannot dereference ptr@any (cast to a concrete ptr@T first)" lowering_error end
+        if stack top_type pointer_type? ! then ins "?? requires ptr@T on stack" lowering_error
+        elif kind function_type? then ins "cannot dereference a function pointer (call it with ())" lowering_error
+        elif kind struct_type? then ins "cannot load whole struct " kind whole_struct_error
+        elif kind TYPE_ANY = then ins "cannot dereference ptr@any (cast to a concrete ptr@T first)" lowering_error end
+        if abandoned ?? then stack return end
 
         ins Instruction.value kind type_size !!
         if kind fixed_integer? then ins Instruction.integer kind char !! end
@@ -265,10 +312,16 @@ func lower_instruction ptr@Instruction int64 ptr@Binding int64 : int64 in
         stack pop_type let rest
         rest top_type let target
 
-        if target pointer_type? ! then ins "!! requires (value, ptr@value_type) on stack" lowering_error end
-        if target pointee function_type? then ins "cannot store through a function pointer" lowering_error end
-        if target pointee struct_type? then ins "cannot store whole struct " target pointee whole_struct_error end
-        if target pointee TYPE_ANY = then ins "cannot store through ptr@any (cast ptr to ptr@T first)" lowering_error end
+        if target pointer_type? ! then ins "!! requires (value, ptr@value_type) on stack" lowering_error
+        elif target pointee function_type? then ins "cannot store through a function pointer" lowering_error
+        elif target pointee struct_type? then ins "cannot store whole struct " target pointee whole_struct_error
+        elif target pointee TYPE_ANY = then ins "cannot store through ptr@any (cast ptr to ptr@T first)" lowering_error end
+
+        ; A store always consumes two values, even a bad one
+        if abandoned ?? then
+            abandoned false !!
+            rest pop_type return
+        end
 
         ins op stack target record_types
         ins Instruction.value target pointee type_size !!
@@ -284,6 +337,7 @@ func lower_instruction ptr@Instruction int64 ptr@Binding int64 : int64 in
     if op overloaded? then
         stack pop_type let rest
         ins rest top_type stack top_type lower_binary let result
+        if abandoned ?? then stack return end
         ins op stack result record_types
         ; An unmatched overload keeps the integer operation in unsafe builds.
         if result 0 = then TYPE_INT64 let result end
@@ -340,7 +394,7 @@ define MAX_OBJECT_SIZE 1073741824
 func count_error ptr@Instruction string : in
     let ins message
     ins lowering_diagnostic
-    "invalid declare object_count expression: " eprints message eputs 1 exit
+    "invalid declare object_count expression: " eprints message eputs abandon
 end
 
 func declare_count ptr@Instruction : int64 in
@@ -351,10 +405,10 @@ func declare_count ptr@Instruction : int64 in
 
     while expr last <= do
         expr Instruction.op ?? let op
-        if op IDENT = then expr "declare object_count referencing identifier is not implemented: " unresolved end
-        if op PUSH_FLOAT = then expr "declare object_count cannot use float literals" lowering_error end
-        if op PUSH_CHAR = then expr "declare object_count cannot use char literals" lowering_error end
-        if op PUSH_STRING = then expr "declare object_count cannot use string literals" lowering_error end
+        if op IDENT = then expr "declare object_count referencing identifier is not implemented: " unresolved 1 return end
+        if op PUSH_FLOAT = then expr "declare object_count cannot use float literals" lowering_error 1 return end
+        if op PUSH_CHAR = then expr "declare object_count cannot use char literals" lowering_error 1 return end
+        if op PUSH_STRING = then expr "declare object_count cannot use string literals" lowering_error 1 return end
 
         expr 1 + let expr
     end
@@ -369,7 +423,7 @@ func declare_count ptr@Instruction : int64 in
             sp Instruction.value expr Instruction.value ?? !!
             sp 1 + let sp
         else
-            if sp start 2 + < then ins "stack underflow" count_error end
+            if sp start 2 + < then ins "stack underflow" count_error 1 return end
             sp 2 - let sp
             sp Instruction.value ?? let a
             sp 1 + Instruction.value ?? let b
@@ -378,16 +432,16 @@ func declare_count ptr@Instruction : int64 in
             elif op '-' = then a b -
             elif op '*' = then a b *
             elif op '/' = then
-                if b 0 = then ins "division by zero" count_error end
-                if a __SBPL_OVERFLOW__ = b -1 = && then ins "signed division overflow" count_error end
+                if b 0 = then ins "division by zero" count_error 1 return end
+                if a __SBPL_OVERFLOW__ = b -1 = && then ins "signed division overflow" count_error 1 return end
 
                 ; Count expressions use floor division, runtime division truncates.
                 a b / let q
                 if a b % 0 != a 0 < b 0 < != && then q 1 - else q end
             else
                 ins lowering_diagnostic
-                "invalid declare object_count expression: unknown operator: " eprints expr write_name "" eputs 1 exit
-                0
+                "invalid declare object_count expression: unknown operator: " eprints expr write_name "" eputs abandon
+                1 return
             end let result
 
             sp Instruction.value result !!
@@ -397,12 +451,13 @@ func declare_count ptr@Instruction : int64 in
         expr 1 + let expr
     end
 
-    if sp start 1 + != then ins "incorrect RPN expression" count_error end
+    if sp start 1 + != then ins "incorrect RPN expression" count_error 1 return end
     start Instruction.value ?? let n
 
     if n 0 <= then
         ins lowering_diagnostic
-        "declare object_count must be positive, got " eprints n eprint_int "" eputs 1 exit
+        "declare object_count must be positive, got " eprints n eprint_int "" eputs abandon
+        1 return
     end
 
     n
@@ -413,7 +468,7 @@ func lower_storage ptr@Binding int64 ptr@Instruction int64 ptr@Function : int64 
     ins 1 + let name
     if bindings head name lookup then
         ins lowering_diagnostic
-        "redeclaration of " eprints name write_name "" eputs 1 exit
+        "redeclaration of " eprints name write_name "" eputs abandon
     end
 
     name Instruction.value ?? let kind
@@ -424,6 +479,9 @@ func lower_storage ptr@Binding int64 ptr@Instruction int64 ptr@Function : int64 
     kind type_size let width
     if kind struct_type? n MAX_LAYOUT_SIZE width / > && then ins "invalid allocation size" lowering_error end
     name Instruction.value if n MAX_OBJECT_SIZE width / > then 0 else n width * end !!
+
+    ; The name and its type are known, so later code can still use it
+    abandoned false !!
     head
 end
 
@@ -431,7 +489,7 @@ end
 func lower_array ptr@Binding ptr@Instruction int64 int64 int64 ptr@Function : int64 in
     let bindings ins index elements stack fn
     elements type_depth let n
-    if n 0 = then ins "array literal needs at least one element" lowering_error end
+    if n 0 = then ins "array literal needs at least one element" lowering_error stack return end
 
     elements n 1 - drop_types top_type let kind
     ins STORE_ARRAY elements kind record_types
@@ -599,6 +657,29 @@ func finish_branch ptr@Branch int64 ptr@Binding int64 : int64 int64 in
     stack after join_stack
 end
 
+; Conditions and array literals cannot hold a whole block, so they have no boundary to skip to
+func skip_arrays ptr@Branch ptr@Branch : ptr@Branch in
+    let base branch
+    while branch base != do
+        if branch Branch.opening ?? Instruction.op ?? OP_NOP != then break end
+        branch 1 - let branch
+    end
+    branch
+end
+
+func condition_end ptr@Instruction int64 : int64 in
+    let code i
+    0 let depth
+    while true do
+        i 1 + let i
+        code i + Instruction.op ?? let op
+        if op OP_IF = op OP_WHILE = || then depth 1 + let depth
+        elif op OP_END = op OP_LOOP = || then depth 1 - let depth
+        elif depth 0 = op OP_THEN = op OP_DO = || && then break end
+    end
+    i
+end
+
 func lower_body int64 ptr@Instruction ptr@Branch ptr@Binding int64 : int64 in
     let count code branches bindings fn_index
     functions fn_index + let fn
@@ -644,10 +725,12 @@ func lower_body int64 ptr@Instruction ptr@Branch ptr@Binding int64 : int64 in
 
         elif op loop_jump? then
             branches branch ins enclosing_loop let loop
-            loop Branch.boundary ?? let finish
-            code finish + Instruction.op ?? OP_LOOP = "loop jump has no matching loop end" assert_msg
-            ins Instruction.value if op OP_BREAK = then finish else code finish + Instruction.value ?? end !!
-            loop bindings head stack ins op loop_path
+            if abandoned ?? ! then
+                loop Branch.boundary ?? let finish
+                code finish + Instruction.op ?? OP_LOOP = "loop jump has no matching loop end" assert_msg
+                ins Instruction.value if op OP_BREAK = then finish else code finish + Instruction.value ?? end !!
+                loop bindings head stack ins op loop_path
+            end
             TERMINATED let stack
 
         elif op starts_condition? then
@@ -657,13 +740,15 @@ func lower_body int64 ptr@Instruction ptr@Branch ptr@Binding int64 : int64 in
             branch Branch.opening ins !!
             branch Branch.before stack !!
             branch Branch.after NO_ELSE !!
+            branch Branch.boundary 0 !!
 
         elif op OP_THEN = op OP_DO = || then
             if stack 0 = then
                 branch Branch.opening ?? lowering_diagnostic
 
                 if op OP_DO = then "while" else "if" end eprints
-                " condition produces no value" eputs 1 exit
+                " condition produces no value" eputs add_error
+                branch Branch.before ?? TYPE_INT64 push_type let stack
             end
 
             stack pop_type let stack
@@ -672,6 +757,9 @@ func lower_body int64 ptr@Instruction ptr@Branch ptr@Binding int64 : int64 in
             if op OP_DO = then
                 branch Branch.first_join join_count ?? !!
                 branch Branch.opening ?? OP_DO stack branch Branch.before ?? record_types
+                if next_check ?? NULL != stack branch Branch.before ?? same_types? ! && then
+                    branch Branch.before ?? let stack
+                end
                 branch Branch.after stack !!
 
             else
@@ -732,11 +820,29 @@ func lower_body int64 ptr@Instruction ptr@Branch ptr@Binding int64 : int64 in
             ins stack bindings head lower_instruction let stack
         end
 
+        if abandoned ?? then
+            abandoned false !!
+            fn Function.failed true !!
+            TERMINATED let stack
+        end
+
         if stack TERMINATED = then
+            branches branch skip_arrays let branch
+            if branch branches != branch Branch.boundary ?? 0 = && underflowed ?? ! && then
+                code i condition_end let i
+                branch Branch.before ?? TYPE_INT64 push_type let stack
+                continue
+            end
+
+            if underflowed ?? then
+                underflowed false !!
+                while branch branches != branch Branch.boundary ?? 0 = && do branch 1 - let branch end
+            end
+
             if branch branches = then count else branch Branch.boundary ?? end let next
             i 1 + let i
             while i next < do
-                code i + Instruction.op OP_NOP !!
+                if fn Function.failed ?? ! then code i + Instruction.op OP_NOP !! end
                 i 1 + let i
             end
             if branch branches = then head return end
@@ -757,12 +863,21 @@ func lower_program int64 ptr@Instruction ptr@Branch ptr@Binding : int64 in
     let count code branches bindings
     program_size count !!
     global_names count code branches bindings 0 lower_body !!
+    validate_pending
     1 let i
 
     while i function_count ?? <= do
-        if functions i + generic? ! then
+        functions i + let fn
+        fn Function.template ?? let template
+        if template then functions template + Function.failed ?? else fn generic? end let skip
+
+        ; One failed instance speaks for its template
+        if skip ! then
             current_function i !!
+            error_count ?? let errors
             count code branches bindings i lower_body drop
+            validate_pending
+            if template error_count ?? errors != && then functions template + Function.failed true !! end
         end
         i 1 + let i
     end

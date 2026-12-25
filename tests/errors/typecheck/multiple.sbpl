@@ -1,0 +1,54 @@
+func add int64 int64 : int64 in + end
+
+func hidden_global int64 : int64 in
+    total ?? add
+end
+
+func blocks int64 : int64 in
+    let n
+    if n 0 > then
+        missing let later
+        later add drop
+    elif n 5 = then
+        "x" 1 add drop
+    else
+        n print
+    end
+
+    if unknown_flag then "a" print end
+    [ 1 gone 3 ] drop drop
+    also_skipped
+end
+
+func load@T ptr@T : in ?? drop end
+
+func pick int64 : int64 in
+    let n
+    if n then 1 elif n 2 = then 3 else 4 5 end
+end
+
+struct Point in
+    x int64
+end
+
+struct Size in
+    w int64
+end
+
+var p Point
+var s Size
+p load
+s load
+
+declare slots int64 0
+slots 1.5 !!
+slots Point.x drop
+
+while 1 do
+    dup
+    skipped_after_underflow
+end
+
+5 1.5 add print
+undefined
+var total int64

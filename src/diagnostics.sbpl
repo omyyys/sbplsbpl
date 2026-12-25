@@ -34,6 +34,29 @@ func diagnostic ptr@Position string : in
     kind eprints ": " eprints
 end
 
+define MAX_ERRORS 20
+var error_count int64
+
+func stop_on_errors : in
+    error_count ?? let n
+    if n 0 = then return end
+    if n 1 > then n eprint_int " errors" eputs end
+    1 exit
+end
+
+func add_error : in
+    error_count dup ?? 1 + !!
+    if error_count ?? MAX_ERRORS = then "too many errors" eputs 1 exit end
+end
+
+; Set when an error leaves the stack unknown, so lowering skips the rest of the block
+var abandoned bool
+
+func abandon : in
+    add_error
+    abandoned true !!
+end
+
 func runtime_error ptr@Position string : in
     let pos message
     pos "runtime error" diagnostic message eputs

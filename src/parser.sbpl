@@ -320,6 +320,7 @@ struct Function in
     next_instance int64
     site ptr@Instruction
     depth int64
+    failed bool
 end
 
 define FUNCTION_BUCKETS 1024
@@ -482,6 +483,7 @@ func parse_type_at ptr@Token int64 : int64 int64 in
             if args 1 - ?? n != then
                 tok Token.pos "error" diagnostic
                 tok Token.start ?? start + len n args 1 - ?? type_count_error
+                1 exit
             end
             fn Function.template ?? args struct_instance let kind
             signature_size mark !!

@@ -1,0 +1,17 @@
+43:1: type error: declare object_count must be positive, got 0
+multiple.sbpl:44:11: type error: store type mismatch: expected ptr@int64 but value is float64
+multiple.sbpl:45:7: type error: Point.x requires ptr@Point
+multiple.sbpl:48:5: type error: dup requires at least 1 element on stack
+multiple.sbpl:52:7: type error: function add expects arguments [int64, int64] but got [int64, float64]
+multiple.sbpl:53:1: type error: undefined symbol or function: undefined
+multiple.sbpl:10:9: type error: undefined symbol or function: missing
+multiple.sbpl:13:15: type error: function add expects arguments [int64, int64] but got [ptr@char, int64]
+multiple.sbpl:18:8: type error: undefined symbol or function: unknown_flag
+multiple.sbpl:18:30: type error: type mismatch: expected [int64] but got [ptr@char]
+multiple.sbpl:19:9: type error: undefined symbol or function: gone
+multiple.sbpl:27:17: type error: if/else branches have different stack effects
+  then: [int64]
+  else: [int64, int64]
+multiple.sbpl:40:3: note: in load@Point, called from here
+multiple.sbpl:23:24: type error: cannot load whole struct Point
+13 errors

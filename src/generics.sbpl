@@ -88,7 +88,7 @@ end
 ; Returns false when the shapes differ 
 func infer_type ptr@Instruction int64 int64 : bool in
     let ins declared actual
-    if declared open_type? ! then true return end
+    if declared open_type? ! abandoned ?? || then true return end
 
     declared type_base let base
     declared base - let layers
@@ -121,15 +121,14 @@ func infer_type ptr@Instruction int64 int64 : bool in
     "conflicting types for " eprints base print_type_param
     " in " eprints ins write_name
     ": " eprints previous print_type " and " eprints kind print_type "" eputs
-    1 exit
-    false
+    abandon
+    true
 end
 
 func type_count_error string int64 int64 int64 : in
     let name len n count
     STDERR name len sys_write drop
     " requires " eprints n eprint_int " type arguments but got " eprints count eprint_int "" eputs
-    1 exit
 end
 
 func clear_choices : in type_choices 0 MAX_TYPE_PARAMS sizeof(int64) * memset end
@@ -159,6 +158,8 @@ func explicit_types ptr@Instruction ptr@Function : bool in
     if count n != then
         ins lowering_diagnostic
         ins Instruction.word ?? ins Instruction.length ?? n count type_count_error
+        abandon
+        true return
     end
 
     type_choices args n sizeof(int64) * memcpy
@@ -192,7 +193,11 @@ func infer_call ptr@Instruction ptr@Function int64 : in
         ins fn Function.inputs ?? n actual_args n infer_list let matches
     end
 
-    if matches ! then validate_pending fn ins stack check_call end
+    if matches ! then
+        validate_pending
+        fn ins stack check_call
+        abandoned true !!
+    end
 end
 
 func infer_reference ptr@Instruction ptr@Function ptr@Function : in
@@ -302,7 +307,8 @@ func instance_signature ptr@Instruction ptr@Function ptr@Function : in
         if kind struct_type? kind TYPE_ANY = || then
             ins lowering_diagnostic
             "cannot pass " eprints kind print_type " by value (use a pointer)" eputs
-            1 exit
+            abandon
+            return
         end
     end
 end
@@ -319,9 +325,10 @@ end
 func rewrite_instance ptr@Function int64 int64 : in
     let fn index delta
     fn Function.type_args ?? let args
+    functions fn Function.template ?? + Function.failed let failed
     fn Function.start ?? let i
 
-    while i fn Function.finish ?? <= do
+    while i fn Function.finish ?? <= failed ?? ! && do
         program i + let ins
         ins Instruction.op ?? let op
         ins Instruction.value ?? let value
@@ -346,7 +353,8 @@ func rewrite_instance ptr@Function int64 int64 : in
             value args substitute_type let kind
             kind cast_op let cast
             if cast IDENT = then
-                ins lowering_diagnostic "cannot cast to " eprints kind print_type "" eputs 1 exit
+                ins lowering_diagnostic "cannot cast to " eprints kind print_type "" eputs add_error
+                failed true !!
             end
             ins Instruction.op cast !!
             ins Instruction.value kind !!
@@ -369,8 +377,8 @@ func create_instance ptr@Instruction int64 : int64 in
     program_size ?? let start
     fn Function.finish ?? fn Function.start ?? - 1 + let size
 
-    if depth MAX_INSTANCE_DEPTH > then ins "generic functions instantiate each other too deeply" lowering_error end
-    if start size + LIMIT > then ins "program is too large after instantiating generic functions" lowering_error end
+    if depth MAX_INSTANCE_DEPTH > then ins "generic functions instantiate each other too deeply" lowering_error 0 return end
+    if start size + LIMIT > then ins "program is too large after instantiating generic functions" lowering_error stop_on_errors end
 
     function_count dup ?? 1 + !!
     function_count ?? let index
@@ -397,6 +405,7 @@ end
 
 func instantiate ptr@Instruction int64 : int64 in
     let ins template
+    if abandoned ?? then 0 return end
     functions template + let fn
     fn first_unknown let i
 
@@ -405,7 +414,8 @@ func instantiate ptr@Instruction int64 : int64 in
         "cannot infer " eprints template MAX_TYPE_PARAMS * i + TYPE_PARAM + print_type_param
         " for " eprints ins write_name
         ", write the type after '@'" eputs
-        1 exit
+        abandon
+        0 return
     end
 
     fn type_choices find_instance let index
@@ -414,7 +424,7 @@ end
 
 func reference_type ptr@Instruction int64 ptr@Function : int64 in
     let ins owner fn
-    if owner open_type? ! then owner return end
+    if owner open_type? ! abandoned ?? || then owner return end
 
     owner struct_function let expected
     clear_choices

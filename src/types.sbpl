@@ -79,7 +79,7 @@ end
 
 func type_error ptr@Instruction string : in
     let ins message
-    ins Instruction.pos "type error" diagnostic message eputs 1 exit
+    ins Instruction.pos "type error" diagnostic message eputs add_error
 end
 
 func comparison? char : bool in
@@ -160,10 +160,24 @@ end
 declare checks TypeCheck LIMIT
 var next_check ptr@TypeCheck
 
+; An operation took more values than the stack held, so no enclosing stack is reliable
+var underflowed bool
+
+func inputs_needed char int64 : int64 in
+    let op detail
+    if op OP_CALL = then functions detail + Function.arity ??
+    elif op OP_CALL_PTR = then detail struct_function Function.arity ??
+    elif op overloaded? then 2
+    elif op CAST_INT = op CAST_FLOAT = || op CAST_FIXED = || op CAST_PTR = || op OP_FIELD = || then 1
+    elif op OP_IF = op OP_ELSE = || op OP_DO = || op OP_LOOP = || op loop_jump? || then 0
+    elif op OP_RETURN = op OP_WRITE = || op PUSH_FUNCTION = || op STORE_ARRAY = || then 0
+    else detail end
+end
+
 func record_types ptr@Instruction char int64 int64 : in
     let ins op stack detail
     next_check ?? let check
-    if check NULL = then return end
+    if check NULL = abandoned ?? || then return end
     if check checks LIMIT + >= then "type check capacity exceeded" eputs 1 exit end
 
     check TypeCheck.ins ins !!
@@ -171,4 +185,10 @@ func record_types ptr@Instruction char int64 int64 : in
     check TypeCheck.stack stack !!
     check TypeCheck.detail detail !!
     next_check check 1 + !!
+
+    ; Validation reports these, but their results cannot be trusted
+    underflowed stack type_depth op detail inputs_needed < !!
+    if op OP_IF = op OP_ELSE = || then stack detail same_types? !
+    elif op overloaded? then detail 0 =
+    else false end underflowed ?? || abandoned swap !!
 end

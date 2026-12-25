@@ -44,17 +44,26 @@ func print_type int64 : in
     else "int64" end eprints
 end
 
+; Several jumps out of a loop can meet the same conflict
+var last_conflict ptr@Instruction
+
 func check_binding ptr@Binding ptr@Binding : in
     let earlier later
     if earlier Binding.kind ?? later Binding.kind ?? = then return end
 
     later Binding.name ?? let name
+    if name last_conflict ?? = then
+        abandoned true !!
+        return
+    end
+
+    last_conflict name !!
     name lowering_diagnostic
     "conflicting types for binding " eprints name write_name
     ": " eprints later Binding.kind ?? print_type "" eputs
     earlier Binding.name ?? Instruction.pos "note" diagnostic
     "other binding has type " eprints earlier Binding.kind ?? print_type "" eputs
-    1 exit
+    abandon
 end
 
 func check_initialized ptr@Binding ptr@Binding ptr@Instruction : in
@@ -71,7 +80,7 @@ func check_initialized ptr@Binding ptr@Binding ptr@Instruction : in
     ins lowering_diagnostic
     "binding may be uninitialized: " eprints ins write_name "" eputs
     entry Binding.name ?? Instruction.pos "note" diagnostic "bound on only some paths" eputs
-    1 exit
+    abandon
 end
 
 func print_constructor int64 : in
@@ -185,7 +194,7 @@ func underflow ptr@Instruction char int64 int64 : in
         " arguments but stack only has " eprints depth eprint_int "" eputs
     end
 
-    1 exit
+    add_error
 end
 
 func require_inputs ptr@Instruction int64 int64 : in
@@ -211,7 +220,7 @@ func require_inputs ptr@Instruction int64 int64 : in
     if matches ! then
         ins Instruction.pos "type error" diagnostic
         "type mismatch: expected " eprints expected needed print_signature
-        " but got " eprints actual needed print_signature "" eputs 1 exit
+        " but got " eprints actual needed print_signature "" eputs add_error
     end
 end
 
@@ -223,7 +232,7 @@ func check_escape ptr@Instruction int64 : in
     ins Instruction.pos "type error" diagnostic
     "pointer to local storage escapes function: " eprints name write_name "" eputs
     name Instruction.pos "note" diagnostic "local storage declared here" eputs
-    1 exit
+    add_error
 end
 
 func check_output ptr@Function ptr@Instruction int64 : in
@@ -260,7 +269,7 @@ func check_output ptr@Function ptr@Instruction int64 : in
 
     "  expected: " eprints outputs n print_signature "" eputs
     "  actual:   " eprints stack print_types
-    1 exit
+    add_error
 end
 
 declare actual_args int64 LIMIT
@@ -275,7 +284,8 @@ func check_call ptr@Function ptr@Instruction int64 : in
         "function " eprints ins write_name
         " requires " eprints n eprint_int
         " arguments but stack only has " eprints stack type_depth eprint_int
-        "" eputs 1 exit
+        "" eputs add_error
+        return
     end
 
     n let i
@@ -295,7 +305,7 @@ func check_call ptr@Function ptr@Instruction int64 : in
         "function " eprints ins write_name
         " expects arguments " eprints inputs n print_signature
         " but got " eprints actual_args n print_signature
-        "" eputs 1 exit
+        "" eputs add_error
     end
 end
 
@@ -325,12 +335,12 @@ func check_reference ptr@Instruction int64 : in
     "function " eprints ins write_name " does not match " eprints owner print_type "" eputs
     "  expected: " eprints expected print_effect
     "  actual:   " eprints fn print_effect
-    1 exit
+    add_error
 end
 
 func check_binary ptr@Instruction char int64 int64 : in
     let ins op stack result
-    if stack type_depth 2 < then ins op 2 stack type_depth underflow end
+    if stack type_depth 2 < then ins op 2 stack type_depth underflow return end
 
     stack pop_type top_type let a
     stack top_type let b
@@ -346,7 +356,7 @@ func check_binary ptr@Instruction char int64 int64 : in
     if op comparison? then "comparison" else "arithmetic" end eprints
     " operator " eprints ins write_name
     " type mismatch, got " eprints a print_constructor " and " eprints b print_constructor "" eputs
-    1 exit
+    add_error
 end
 
 func check_join ptr@Instruction char int64 int64 : in
@@ -367,7 +377,7 @@ func check_join ptr@Instruction char int64 int64 : in
         "  before: " eprints before print_types
         "  after:  " eprints stack print_types
     end
-    1 exit
+    add_error
 end
 
 func check_array ptr@Instruction int64 int64 : in
@@ -383,13 +393,14 @@ func check_array ptr@Instruction int64 int64 : in
 
     if ins 2 - Instruction.op ?? STORE_ARRAY = then
         ins "nested array literal pushes a pointer and a count; drop the count or use a flat literal" type_error
+        return
     end
 
     ins Instruction.pos "type error" diagnostic
     "array literal element " eprints mismatch type_depth eprint_int
     " has type " eprints mismatch top_type print_type
     " but the first has type " eprints kind print_type "" eputs
-    1 exit
+    add_error
 end
 
 func validate_instruction ptr@TypeCheck : in
@@ -410,14 +421,15 @@ func validate_instruction ptr@TypeCheck : in
     elif op OP_FIELD = then
         if stack top_type detail pointer_to != then
             ins Instruction.pos "type error" diagnostic
-            ins write_name " requires ptr@" eprints detail print_type "" eputs 1 exit
+            ins write_name " requires ptr@" eprints detail print_type "" eputs add_error
         end
 
     elif op OP_WRITE = then
         if detail pointee stack top_type != then
             ins Instruction.pos "type error" diagnostic
             "store type mismatch: expected " eprints detail print_type
-            " but value is " eprints stack top_type print_type "" eputs 1 exit
+            " but value is " eprints stack top_type print_type "" eputs add_error
+            return
         end
         if stack pop_type origin 0 <= then ins stack check_escape end
 
@@ -433,20 +445,20 @@ func validate_instruction ptr@TypeCheck : in
         stack top_type let kind
         if kind TYPE_INT64 != kind TYPE_CHAR != && kind fixed_integer? ! && then
             ins Instruction.pos "type error" diagnostic
-            ins write_name " cast requires an integer or char on stack" eputs 1 exit
+            ins write_name " cast requires an integer or char on stack" eputs add_error
         end
 
     elif op CAST_PTR = then
         if stack 0 = then
             ins Instruction.pos "type error" diagnostic
-            ins write_name " pointer cast requires value on stack" eputs 1 exit
+            ins write_name " pointer cast requires value on stack" eputs add_error
         end
 
     elif op overloaded? then
         ins op stack detail check_binary
 
     else
-        if stack type_depth detail < then ins op detail stack type_depth underflow end
+        if stack type_depth detail < then ins op detail stack type_depth underflow return end
         if op OP_LET != op stack_inputs 0 = && then ins stack detail require_inputs end
     end
 end

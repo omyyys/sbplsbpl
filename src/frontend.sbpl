@@ -21,10 +21,14 @@ func log_msg string string : in
 end
 
 func validate_pending : in
-    if next_check ?? NULL != then checks next_check ?? validate end
+    next_check ?? let limit
+    if limit NULL = then return end
+
+    next_check checks !!
+    checks limit validate
 end
 
-; A fatal lowering error must not hide an earlier validation failure
+; Earlier validation failures are reported first
 func lowering_diagnostic ptr@Instruction : in
     validate_pending
     Instruction.pos "type error" diagnostic
@@ -43,5 +47,6 @@ func load_program string : int64 in
 
     count program branches bindings lower_program let count
     validate_pending
+    stop_on_errors
     count
 end

@@ -794,13 +794,15 @@ func putmat ptr@Matrix : in
     0 let i
     while i m Matrix.rows ?? < do
         0 let j
+        "( " prints
+
         while j m Matrix.cols ?? < do
             if j 0 > then ' ' putchar end
             m i j mat?? printf64
             j 1 + let j
         end
 
-        '\n' putchar
+        " )" puts
         i 1 + let i
     end
 end

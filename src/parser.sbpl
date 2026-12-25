@@ -103,19 +103,27 @@ end
 
 func integer_kind ptr@Instruction : int64 in Instruction.integer ?? int64 end
 
+; Both tables have a power-of-two bucket count.
+func word_hash ptr@char int64 int64 : int64 in
+    let data len buckets
+    0 let hash
+    0 let i
+
+    while i len < do
+        hash 31 * data i + ?? int64 + let hash
+        i 1 + let i
+    end
+
+    hash buckets 1 - &
+end
+
 declare literals ptr@Instruction LIMIT
 
 func intern_literal ptr@Instruction : ptr@Instruction in
     let ins
     ins Instruction.word ?? let data
     ins Instruction.length ?? let len
-    0 let hash
-    0 let i
-
-    while i len < do
-        hash 31 * data i + ?? int64 + LIMIT % let hash
-        i 1 + let i
-    end
+    data len LIMIT word_hash let hash
 
     while literals hash + ?? NULL ptr@Instruction != do
         literals hash + ?? let other
@@ -258,6 +266,7 @@ end
 
 struct Function in
     declaration ptr@Instruction
+    previous int64
     start int64
     finish int64
     inputs ptr@int64
@@ -267,10 +276,17 @@ struct Function in
     locals int64
 end
 
+define FUNCTION_BUCKETS 1024
+declare function_heads int64 FUNCTION_BUCKETS
 declare functions Function LIMIT
 var function_count int64
 declare signature_types int64 LIMIT
 var signature_size int64
+
+func function_head ptr@Instruction : ptr@int64 in
+    let ins
+    function_heads ins Instruction.word ?? ins Instruction.length ?? FUNCTION_BUCKETS word_hash +
+end
 
 func same_word? ptr@Instruction ptr@Instruction : bool in
     let a b
@@ -354,6 +370,11 @@ func parse_signature ptr@Lexer ptr@Instruction int64 : in
     fn Function.declaration ins !!
     fn Function.start start !!
     fn Function.inputs signature_types signature_size ?? + !!
+
+    ins function_head let head
+    fn Function.previous head ?? !!
+    head function_count ?? !!
+
     false let outputs
 
     while true do

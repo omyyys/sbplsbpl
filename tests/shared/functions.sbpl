@@ -73,3 +73,9 @@ end
 
 0 nested
 1 nested
+
+; Aa and BB have the same hash.
+func Aa : int64 in 1 end
+func BB : int64 in 2 end
+Aa print BB print
+func Aa : int64 in 3 end

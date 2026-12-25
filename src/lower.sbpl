@@ -60,12 +60,13 @@ end
 
 func find_function ptr@Instruction : int64 in
     let ins
-    function_count ?? let index
+    ins function_head ?? let index
 
     while index do
-        if functions index + Function.declaration ?? ins same_word? then index return end
+        functions index + let fn
+        if fn Function.declaration ?? ins same_word? then index return end
 
-        index 1 - let index
+        fn Function.previous ?? let index
     end
 
     0

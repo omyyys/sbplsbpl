@@ -11,8 +11,10 @@ end
 ANSWER print
 define VALID VALUE 1 +
 define VALUE 3
+define VAL 7
 ANSWER print
 VALID print
+VAL print
 
 define EMPTY
 define TEXT "VALUE\n"

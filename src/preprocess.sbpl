@@ -210,6 +210,7 @@ end
 
 struct Definition in
     name ptr@char
+    name_length int64
     text ptr@char
     size int64
     previous ptr@Definition
@@ -249,6 +250,7 @@ func process_define ptr@Lexer : in
     while suffix do lexer advance suffix 1 - let suffix end
     lexer Lexer.cursor ?? name - let len
     entry Definition.name name len copy_text !!
+    entry Definition.name_length len !!
 
     lexer skip_inline
     lexer Lexer.cursor ?? let text
@@ -266,28 +268,31 @@ end
 
 func expand_definition ptr@Lexer ptr@Token int64 : bool in
     let lexer tok suffix
+    tok Token.start ?? let name
+    tok Token.length ?? let len
 
-    definition_heads tok Token.start ?? ?? int64 + ?? let entry
+    definition_heads name ?? int64 + ?? let entry
     while entry do
-        if tok entry Definition.name ?? word_is? then
-            while suffix do lexer advance suffix 1 - let suffix end
-            entry Definition.size ?? let size
-            lexer Lexer.cursor ?? size - let start
-
-            if start pending < expansions ?? LIMIT >= || then
-                tok Token.pos "macro expansion limit exceeded" lexer_error
-            end
-
-            expansions dup ?? 1 + !!
-            start entry Definition.text ?? size memcpy
-            lexer Lexer.cursor start !!
-            true return
+        if entry Definition.name_length ?? len = then
+            if name entry Definition.name ?? len memeq? then break end
         end
 
         entry Definition.previous ?? let entry
     end
+    if entry NULL = then false return end
 
-    false
+    while suffix do lexer advance suffix 1 - let suffix end
+    entry Definition.size ?? let size
+    lexer Lexer.cursor ?? size - let start
+
+    if start pending < expansions ?? LIMIT >= || then
+        tok Token.pos "macro expansion limit exceeded" lexer_error
+    end
+
+    expansions dup ?? 1 + !!
+    start entry Definition.text ?? size memcpy
+    lexer Lexer.cursor start !!
+    true
 end
 
 func preprocess ptr@Lexer ptr@Token : bool in

@@ -1,0 +1,57 @@
+include "assert.sbpl"
+
+typealias Count uint8
+typealias Text ptr@char
+typealias Lines ptr@Text
+typealias Real float64
+typealias NodePtr ptr@Node
+typealias Vec Point
+
+struct Point in
+    x int64
+    y Count
+end
+
+struct Node in
+    value int64
+    next NodePtr
+end
+
+functype Unary int64 : int64 end
+typealias Op Unary
+
+func increment int64 : int64 in 1 + end
+func apply int64 ptr@Op : int64 in () end
+func length Text : int64 in strlen end
+
+300 Count print
+-1 Count 1 uint8 + 0 uint8 = assert
+7 Real 2.0 / 3.5 = assert
+NULL Text NULL = assert
+
+declare lines Text 2
+lines 1 + "abc" !!
+lines Lines 1 + ?? length print
+
+var p Vec
+p Vec.x 4 !!
+p Point.y 5 Count !!
+p Vec.x ?? p Vec.y ?? int64 + print
+
+var last Node
+var first Node
+last Node.value 9 !!
+first Node.next last !!
+first Node.next ?? Node.value ?? print
+
+4 Op.increment apply print
+
+sizeof@Count sizeof@Text + sizeof@Vec + sizeof@ptr@Vec + print
+sizeof@int32 sizeof@Real + print
+
+declare bytes Count sizeof@Vec
+bytes 1 + bytes - 1 = assert
+
+; Aliases only name types, other names may still contain them.
+5 let Counted
+Counted print

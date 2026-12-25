@@ -1,0 +1,2 @@
+var x ptr@Count
+typealias Count int64

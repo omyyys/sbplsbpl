@@ -118,22 +118,26 @@ func lower_call_ptr ptr@Instruction int64 : int64 in
     stack kind layout_for Layout.function call_types
 end
 
-func field_owner ptr@Instruction : int64 in
+; Returns the type before the dot and where the member name starts
+func field_owner ptr@Instruction : int64 int64 in
     let ins
     ins Instruction.word ?? let word
     0 let i
 
     while i ins Instruction.length ?? < do
-        if word i + ?? '.' = then word i find_struct return end
+        if word i + ?? '.' = then
+            word i find_alias let kind
+            if kind struct_type? ! then word i find_struct let kind end
+            kind i 1 + return
+        end
         i 1 + let i
     end
-    0
+    0 0
 end
 
-func lower_field ptr@Instruction int64 int64 : int64 in
-    let ins stack owner
+func lower_field ptr@Instruction int64 int64 int64 : int64 in
+    let ins stack owner prefix
     owner layout_for let layout
-    layout Layout.name ?? strlen 1 + let prefix
     layout ins Instruction.word ?? prefix + ins Instruction.length ?? prefix - find_field let field
 
     if field NULL = then ins "unknown field: " unresolved end
@@ -144,9 +148,8 @@ func lower_field ptr@Instruction int64 int64 : int64 in
     stack pop_type field Field.kind ?? pointer_to stack origin push_value
 end
 
-func lower_reference ptr@Instruction int64 int64 : int64 in
-    let ins stack owner
-    owner layout_for Layout.name ?? strlen 1 + let prefix
+func lower_reference ptr@Instruction int64 int64 int64 : int64 in
+    let ins stack owner prefix
     ins Instruction.word dup ?? prefix + !!
     ins Instruction.length dup ?? prefix - !!
 
@@ -166,9 +169,9 @@ func lower_instruction ptr@Instruction int64 ptr@Binding int64 : int64 in
     ins Instruction.op ?? let op
 
     if op IDENT = then
-        ins field_owner let owner
-        if owner function_type? then ins stack owner lower_reference return end
-        if owner then ins stack owner lower_field return end
+        ins field_owner let owner prefix
+        if owner function_type? then ins stack owner prefix lower_reference return end
+        if owner then ins stack owner prefix lower_field return end
 
         bindings head ins lookup let slot
 

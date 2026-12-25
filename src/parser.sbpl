@@ -60,6 +60,7 @@ define OP_SIZEOF 'm'
 define OP_FIELD 'e'
 define OP_FUNC 'f'
 define OP_FUNCTYPE '3'
+define OP_TYPEALIAS '6'
 define OP_IN 'n'
 define OP_RETURN 'q'
 define OP_CALL 'k'
@@ -221,6 +222,7 @@ func parse_word ptr@Token : char in
     if tok "struct" word_is? then OP_STRUCT return end
     if tok "func" word_is? then OP_FUNC return end
     if tok "functype" word_is? then OP_FUNCTYPE return end
+    if tok "typealias" word_is? then OP_TYPEALIAS return end
     if tok "in" word_is? then OP_IN return end
     if tok "return" word_is? then OP_RETURN return end
     if tok fixed_type then CAST_FIXED return end
@@ -252,7 +254,12 @@ func parse_word ptr@Token : char in
     if tok "over" word_is? then OP_OVER return end
     if tok "reach" word_is? then OP_REACH return end
 
-    IDENT
+    tok Token.start ?? tok Token.length ?? find_alias let kind
+    if kind pointer_type? then CAST_PTR
+    elif kind TYPE_INT64 = then CAST_INT
+    elif kind TYPE_FLOAT64 = then CAST_FLOAT
+    elif kind TYPE_CHAR = kind fixed_integer? || then CAST_FIXED
+    else IDENT end
 end
 
 func write_name ptr@Instruction : in
@@ -352,11 +359,11 @@ func expect_type ptr@Lexer ptr@Token : in
     if tok parse_word keyword_token NULL != then tok Token.pos "expected type" lexer_error end
 end
 
-func parse_type ptr@Token : int64 in
-    let tok
+func parse_type_after ptr@Token int64 : int64 in
+    let tok prefix
     var base Token
-    base Token.start tok Token.start ?? !!
-    base Token.length tok Token.length ?? !!
+    base Token.start tok Token.start ?? prefix + !!
+    base Token.length tok Token.length ?? prefix - !!
     0 let layers
 
     while base pointer_word? do
@@ -371,8 +378,13 @@ func parse_type ptr@Token : int64 in
     if base "any" word_is? then layers TYPE_ANY + return end
     if base "float64" word_is? then layers TYPE_FLOAT64 + return end
 
+    base Token.start ?? base Token.length ?? find_alias let kind
+    if kind then layers kind + return end
+
     tok tok Token.length ?? base Token.length ?? - struct_id layers +
 end
+
+func parse_type ptr@Token : int64 in 0 parse_type_after end
 
 func signature_error ptr@Position char string : in
     let pos expected actual
@@ -466,6 +478,40 @@ func parse_functype ptr@Lexer : in
     lexer layout Layout.function OP_END parse_types
 end
 
+; An alias must come before its first use, so every type ID is final once parsed
+func parse_typealias ptr@Lexer : in
+    let lexer
+    var tok Token
+    if lexer tok next_token ! then lexer Lexer.pos "expected identifier" lexer_error end
+    if tok Token.kind ?? TOK_WORD != then tok check_name end
+
+    tok Token.start ?? tok Token.length ?? let text len
+    text len copy_text let name
+    if text len find_alias then tok Token.pos "duplicate type: " name struct_error end
+
+    text len find_struct let kind
+    if kind then
+        if kind layout_for Layout.pos Position.line ?? then tok Token.pos "duplicate type: " name struct_error end
+        tok Token.pos "type alias must come before its first use: " name struct_error
+    end
+
+    tok check_name
+    if name "any" streq? name '.' strcontains? || name '@' strcontains? || then
+        tok Token.pos "invalid type alias name: " name struct_error
+    end
+
+    lexer tok expect_type
+    tok parse_type let kind
+
+    alias_count ?? let i
+    if i LIMIT = then tok Token.pos "too many type aliases" lexer_error end
+    aliases i + let entry
+    entry TypeAlias.name name !!
+    entry TypeAlias.length len !!
+    entry TypeAlias.kind kind !!
+    alias_count i 1 + !!
+end
+
 ; Unclosed keywords link backwards until end replaces the links with jump targets
 func close_if ptr@Instruction int64 int64 : int64 in
     let code top finish
@@ -517,6 +563,7 @@ func keyword_token char : string in
     elif op OP_STRUCT = then "TokStruct"
     elif op OP_FUNC = then "TokFunc"
     elif op OP_FUNCTYPE = then "TokFuncType"
+    elif op OP_TYPEALIAS = then "TokTypeAlias"
     elif op OP_IN = then "TokIn"
     elif op OP_RETURN = then "TokReturn"
     elif op OP_LET = then "TokLet"
@@ -660,9 +707,9 @@ func read_instruction ptr@Token ptr@Instruction : in
         else
             ins Instruction.op tok parse_word !!
             if ins Instruction.op ?? OP_SYSCALL = then ins Instruction.value tok syscall_arity !! end
-            if ins Instruction.op ?? CAST_FIXED = then ins Instruction.integer tok fixed_type char !! end
+            if ins Instruction.op ?? CAST_FIXED = then ins Instruction.integer tok parse_type char !! end
             if ins Instruction.op ?? CAST_PTR = then ins Instruction.value tok parse_type !! end
-            if ins Instruction.op ?? OP_SIZEOF = then ins Instruction.value tok 7 struct_id !! end
+            if ins Instruction.op ?? OP_SIZEOF = then ins Instruction.value tok 7 parse_type_after !! end
         end
 
         ins Instruction.word start !!
@@ -717,6 +764,9 @@ func parse ptr@Lexer ptr@Instruction : int64 in
                 keyword Instruction.value dup ?? 1 + !!
 
             else
+                if keyword Instruction.value ?? 0 = then
+                    if tok Token.newline ?? then keyword else ins end "expected identifier after 'let'" parse_error
+                end
                 -1 let binding
             end
         end
@@ -736,7 +786,7 @@ func parse ptr@Lexer ptr@Instruction : int64 in
             ins Instruction.steps 1 char !!
         end
 
-        op OP_STRUCT = op OP_FUNCTYPE = || let type_declaration
+        op OP_STRUCT = op OP_FUNCTYPE = || op OP_TYPEALIAS = || let type_declaration
         if type_declaration op OP_FUNC = || active top 0 >= || && then ins unexpected_keyword end
         if arrays op statement? op OP_WHILE = || && then ins unexpected_keyword end
 
@@ -745,6 +795,9 @@ func parse ptr@Lexer ptr@Instruction : int64 in
 
         elif op OP_FUNCTYPE = then
             lexer parse_functype
+
+        elif op OP_TYPEALIAS = then
+            lexer parse_typealias
 
         elif op OP_FUNC = then
             lexer ins count parse_signature
@@ -774,6 +827,11 @@ func parse ptr@Lexer ptr@Instruction : int64 in
         end
 
         if type_declaration ! then count 1 + let count end
+    end
+
+    if binding 0 >= then
+        code binding + let keyword
+        if keyword Instruction.value ?? 0 = then keyword "expected identifier after 'let'" parse_error end
     end
 
     if top 0 >= then

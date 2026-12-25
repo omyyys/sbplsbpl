@@ -5,7 +5,7 @@ endif
 syntax iskeyword @,48-57,_,&,?,!,$,(,),@-@,.,+,-,/,*
 
 syntax keyword SBPLKeywords if then elif else while do break continue
-syntax keyword SBPLKeywords func functype return struct include define declare let var end in
+syntax keyword SBPLKeywords func functype typealias return struct include define declare let var end in
 syntax keyword SBPLStdOps print swap dup drop over reach argc argv envp ?? !! ()
 syntax match SBPLStdOps /\<__syscall[0-6]__\>/
 syntax keyword SBPLOperator b+ b- b* b/ c+ c- c* c/ c*s

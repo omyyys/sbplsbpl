@@ -1,0 +1,2 @@
+typealias Count uint8
+5 let Count

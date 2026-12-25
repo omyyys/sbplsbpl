@@ -1,7 +1,8 @@
 include "linux.sbpl"
 
-define bool int64
-define string ptr@char
+typealias bool int64
+typealias string ptr@char
+
 define true 1
 define false 0
 

@@ -65,6 +65,28 @@ func find_struct string int64 : int64 in
     0
 end
 
+struct TypeAlias in
+    name string
+    length int64
+    kind int64
+end
+
+declare aliases TypeAlias LIMIT
+var alias_count int64
+
+func find_alias string int64 : int64 in
+    let text len
+    0 let i
+    while i alias_count ?? < do
+        aliases i + let entry
+        if entry TypeAlias.length ?? len = then
+            if text entry TypeAlias.name ?? len memeq? then entry TypeAlias.kind ?? return end
+        end
+        i 1 + let i
+    end
+    0
+end
+
 ; References and definitions share one type ID, even before the layout is known.
 func struct_id ptr@Token int64 : int64 in
     let tok prefix
@@ -111,6 +133,9 @@ func declare_layout ptr@Lexer string string : ptr@Layout in
     let lexer invalid duplicate
     var tok Token
     lexer tok expect_name
+    if tok Token.start ?? tok Token.length ?? find_alias then
+        tok Token.pos duplicate tok Token.start ?? tok Token.length ?? copy_text struct_error
+    end
     tok 0 struct_id let kind
     kind layout_for let layout
     layout Layout.name ?? let name
@@ -240,8 +265,6 @@ end
 
 func resolve_layouts ptr@Instruction int64 : in
     let code count
-    if layout_count ?? 0 = then return end
-
     0 let i
     while i layout_count ?? < do
         layouts i + let layout

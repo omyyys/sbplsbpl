@@ -1,0 +1,2 @@
+typealias Count int64
+typealias Count char

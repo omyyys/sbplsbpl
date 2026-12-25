@@ -4,7 +4,7 @@ sbpl is a self-hosted compiler and interpreter for SBPL, a small, statically typ
 
 > **Try SBPL in your browser:** [SBPL playground](https://omyyys.github.io/sbpl-playground/), [source](https://github.com/omyyys/sbpl-playground)
 
-SBPL uses postfix notation. Values go onto a data stack, and operators and function calls take their arguments from that stack. The language supports functions with declared stack effects, local and global bindings, typed pointers, arrays, structs, conditionals, loops, and a simple source preprocessor.
+SBPL uses postfix notation. Values go onto a data stack, and operators and function calls take their arguments from that stack. The language supports functions with declared stack effects, local and global bindings, typed pointers, arrays, structs, generics, conditionals, loops, and a simple source preprocessor.
 
 ## Build the compiler
 
@@ -202,6 +202,18 @@ sizeof@Point print                  ; 16
 
 `sizeof@Point` gives the size in bytes, including alignment padding. With `declare points Point 3`, `points 1 +` points to the second element. Structs can contain other structs inline. Recursive links must use pointers, as in `struct Node in value int64 next ptr@Node end`.
 
+### Type aliases
+
+`typealias` gives an existing type another name. The two names are interchangeable, and an alias must be declared at the top level before its first use.
+
+```sbpl
+typealias Count uint8
+typealias Counts ptr@Count
+
+300 Count print         ; 44
+sizeof@Counts print     ; 8
+```
+
 ### Functions and control flow
 
 A function declares the types it consumes before `:` and the types it leaves on the stack after it. Either side can be empty.
@@ -293,7 +305,57 @@ The type checker requires the function to match the signature when you take its 
 
 Casting through `ptr@any` bypasses these checks. If the pointer is null or its function takes or returns a different number of values, the interpreter reports `invalid function pointer` and WebAssembly traps. Native programs do not check the pointer, so calling a null one crashes.
 
-Function pointers do not capture bindings. Pass any extra data the function needs as an argument. They follow SBPL's own calling convention, so they cannot be used as Linux signal handlers. See [examples/map_filter.sbpl](examples/map_filter.sbpl) for `map` and `filter` over an array.
+Function pointers do not capture bindings. Pass any extra data the function needs as an argument. They follow SBPL's own calling convention, so they cannot be used as Linux signal handlers. See [examples/map_filter.sbpl](examples/map_filter.sbpl) for mapping, filtering, and folding an array.
+
+### Generics
+
+Functions, structs, and function types can take type parameters, written after the name with `@`. The compiler makes a separate copy of a generic function for each set of types it is used with.
+
+```sbpl
+include "stdio.sbpl"
+
+func max@T T T : T in
+    let a b
+    if a b > then a else b end
+end
+
+struct Pair@A@B in
+    left A
+    right B
+end
+
+func swap_pair@A@B ptr@Pair@A@B ptr@Pair@B@A : in
+    let from to
+    to Pair.left from Pair.right ?? !!
+    to Pair.right from Pair.left ?? !!
+end
+
+3 9 max print               ; 9
+-2.5 -7.5 max putf64        ; -2.5000000000
+7 2 max@int64 print         ; 7
+
+var p Pair@int64@float64
+var q Pair@float64@int64
+p Pair.left 5 !!
+p q swap_pair
+q Pair.right ?? print       ; 5
+```
+
+Type arguments are inferred from the stack. Write them after `@` when they cannot be, for example when a parameter appears only in the output. Inside the body, `T` works like any other type, including in casts (`0 T`), `ptr@T`, and `sizeof@T`. Types nest without brackets, because each one takes as many arguments as it declares: `Pair@Pair@char@int8@string` is a pair whose left side is a `Pair@char@int8`.
+
+A reference to a function takes the type arguments of a generic `functype` from the function's signature. If the function is generic too, write its type arguments, as in `Mapper.negate@int64`.
+
+```sbpl
+functype Mapper@A@B A : B end
+
+func apply@A@B A ptr@Mapper@A@B : B in () end
+
+func half int64 : float64 in float64 2.0 / end
+
+5 Mapper.half apply 2.5 = print   ; 1
+```
+
+Generic structs and function types must be declared before their first use. A type parameter can stand for a struct only behind a pointer, except in struct fields. The body of a generic function is checked when it is used, and errors in it also show the call that led there. A function or type can have up to eight type parameters.
 
 ### Includes and definitions
 
@@ -306,7 +368,7 @@ define DOUBLE dup +
 SIZE DOUBLE print   ; 16
 ```
 
-The standard library uses these preprocessing directives for type aliases, constants, and short utility expressions.
+The standard library uses these preprocessing directives for constants and short utility expressions.
 
 ## Standard library
 
@@ -321,7 +383,7 @@ The standard library is written in SBPL. `include` looks first in the directory 
 | [`assert.sbpl`](std/assert.sbpl) | Runtime checks with `assert` and `assert_msg`. |
 | [`malloc.sbpl`](std/malloc.sbpl) | `malloc`, `calloc`, `realloc`, `free`, and heap inspection with `malloc_validate` and `malloc_stats`. |
 | [`buffer.sbpl`](std/buffer.sbpl) | Growable byte buffers with a trailing null byte. |
-| [`array.sbpl`](std/array.sbpl) | Growable arrays of fixed-size elements with bounds-checked access. |
+| [`array.sbpl`](std/array.sbpl) | Growable typed arrays (`Array@T`) with bounds-checked access, `arraymap`, `arrayfilter`, and `arrayfold`. |
 | [`math.sbpl`](std/math.sbpl) | Mathematical constants and functions, including trigonometry, powers, and logarithms. |
 | [`random.sbpl`](std/random.sbpl) | Seeded pseudorandom integers and floating-point values. |
 | [`extras/bigint.sbpl`](std/extras/bigint.sbpl) | Signed arbitrary-precision integers, decimal input and output, arithmetic, and comparisons. |

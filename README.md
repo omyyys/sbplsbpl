@@ -111,7 +111,7 @@ end
 
 ### Values, types, and operators
 
-Integer literals have type `int64`. Each integer occupies one 64-bit stack slot. Its type determines how many bytes it occupies in memory, including in arrays and struct fields.
+Integer literals have type `int64` and can be written in decimal or hexadecimal, as in `255` or `0xff`. Each integer occupies one 64-bit stack slot. Its type determines how many bytes it occupies in memory, including in arrays and struct fields.
 
 | Bytes | Signed | Unsigned |
 | --- | --- | --- |
@@ -129,7 +129,7 @@ Write a type after a value to cast it. Narrowing keeps the low bits. Widening ex
 -1 uint32 print             ; 4294967295
 ```
 
-Integers and `float64` support arithmetic (`+`, `-`, `*`, `/`) and comparisons (`=`, `!=`, `<`, `<=`, `>`, `>=`). Integers also support remainder (`%`) and bitwise operations (`&`, `|`, `~`, `<<`, `>>`). A shift count can be an `int64` or have the same type as the value being shifted. Right shift fills with zeros, even for signed values. Comparisons and logical operations (`!`, `&&`, `||`) return `0` or `1` as an `int64`.
+Integers and `float64` support arithmetic (`+`, `-`, `*`, `/`) and comparisons (`=`, `!=`, `<`, `<=`, `>`, `>=`). Integers also support remainder (`%`) and bitwise operations (`&`, `|`, `^`, `~`, `<<`, `>>`). A shift count can be an `int64` or have the same type as the value being shifted. Right shift keeps the sign of a signed value and fills with zeros for an unsigned one, so `-8 1 >>` is `-4`. Comparisons and logical operations (`!`, `&&`, `||`) return `0` or `1` as an `int64`.
 
 `char` is a distinct one-byte type. String literals are null-terminated character arrays and evaluate to `ptr@char`. Pointers use the form `ptr@T` and can nest, as in `ptr@ptr@char`. Cast an opaque `ptr@any` to a concrete pointer type before dereferencing it. To convert a pointer or `float64` to a smaller integer, cast to `int64` first. [std/prelude.sbpl](std/prelude.sbpl) defines `bool` (`int64`), `string` (`ptr@char`), `true`, `false`, and `NULL`.
 
@@ -316,7 +316,7 @@ The standard library is written in SBPL. `include` looks first in the directory 
 | --- | --- |
 | [`linux.sbpl`](std/linux.sbpl) | Linux x86-64 system call numbers (`SYS_*`) and wrappers (`sys_*`). |
 | [`prelude.sbpl`](std/prelude.sbpl) | Common aliases and constants, typed memory access, character predicates, process and time helpers. |
-| [`string.sbpl`](std/string.sbpl) | Memory and string operations, searching, copying, and integer conversion with `stoi`, `try_stoi`, and `itos`. |
+| [`string.sbpl`](std/string.sbpl) | Memory and string operations, character classes, case conversion, searching, copying, and integer conversion with `stoi`, `try_stoi`, and `itos`. |
 | [`stdio.sbpl`](std/stdio.sbpl) | Character, line, and byte I/O, plus printing integers, floats, and strings. |
 | [`assert.sbpl`](std/assert.sbpl) | Runtime checks with `assert` and `assert_msg`. |
 | [`malloc.sbpl`](std/malloc.sbpl) | `malloc`, `calloc`, `realloc`, `free`, and heap inspection with `malloc_validate` and `malloc_stats`. |

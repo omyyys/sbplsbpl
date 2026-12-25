@@ -3,10 +3,10 @@ include "string.sbpl"
 define AF_INET 2
 define SOCK_STREAM 1
 define SOCK_DGRAM 2
-define SOCK_CLOEXEC 524288
+define SOCK_CLOEXEC 0x80000
 define SOL_SOCKET 1
 define SO_REUSEADDR 2
-define MSG_NOSIGNAL 16384
+define MSG_NOSIGNAL 0x4000
 define SHUT_RD 0
 define SHUT_WR 1
 define SHUT_RDWR 2
@@ -37,7 +37,7 @@ func ntohl uint32 : uint32 in htonl end
 
 func ipv4_addr string int64 ptr@IPv4Addr : bool in
     let text port addr
-    if text NULL = addr NULL = || port 0 < || port 65535 > || then false return end
+    if text NULL = addr NULL = || port 0 < || port 0xffff > || then false return end
 
     0 let ip
     0 let i
@@ -122,7 +122,7 @@ end
 
 func tcp_listen ptr@IPv4Addr int64 : int64 in
     let addr backlog
-    if backlog 0 < backlog 2147483647 > || then __NETSBPL_EINVAL__ return end
+    if backlog 0 < backlog 0x7fffffff > || then __NETSBPL_EINVAL__ return end
     addr SOCK_STREAM __net_bind__ let fd
     if fd 0 < then fd return end
 

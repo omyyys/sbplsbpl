@@ -23,8 +23,8 @@ define STDIN  0
 define STDOUT 1
 define STDERR 2
 
-define __PRELUDESBPL_INT64_MAX__ 9223372036854775807
-define __PRELUDESBPL_INT64_MIN__ -9223372036854775808
+define __PRELUDESBPL_INT64_MAX__ 0x7fffffffffffffff
+define __PRELUDESBPL_INT64_MIN__ 0x8000000000000000
 
 ; binary64 layout: sign bit, biased exponent, then the mantissa without its leading one
 define __PRELUDESBPL_FLOAT64_MANTISSA_BITS__ 52
@@ -38,9 +38,9 @@ define __PRELUDESBPL_FLOAT64_MIN_NORMAL__ 2.2250738585072014e-308
 define __PRELUDESBPL_NANOSECONDS_PER_SECOND__ 1000000000.0
 
 ; wait status layout: terminating signal in the low bits, then the exit code
-define __PRELUDESBPL_WAIT_SIGNAL_MASK__ 127
+define __PRELUDESBPL_WAIT_SIGNAL_MASK__ 0x7f
 define __PRELUDESBPL_WAIT_EXIT_SHIFT__ 8
-define __PRELUDESBPL_WAIT_EXIT_MASK__ 255
+define __PRELUDESBPL_WAIT_EXIT_MASK__ 0xff
 
 ; shell conventions
 define __PRELUDESBPL_EXIT_NOT_FOUND__ 127

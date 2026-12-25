@@ -167,7 +167,7 @@ func emit_binary ptr@Instruction : in
     elif op OP_AND = op OP_OR = || then ins emit_logical return
     elif op OP_SHL = op OP_SHR = || then op kind emit_shift
     elif op '/' = op '%' = || then op kind TYPE_UINT64 = emit_division
-    elif "+-*&|" op strcontains? then op emit_arithmetic
+    elif "+-*&|^" op strcontains? then op emit_arithmetic
     else ins "codegen error" "unsupported operation: " identifier_error end
     if kind then 1 operand kind integer_bits kind signed_small? emit_extension end
 end

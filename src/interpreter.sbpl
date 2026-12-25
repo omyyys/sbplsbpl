@@ -39,7 +39,7 @@ func unsigned_divmod int64 int64 : int64 int64 in
     if b 0 < then
         if a 0 < a b >= && then 1 a b - else 0 a end return
     end
-    a 1 >> b / 2 * let q
+    a uint64 1 >> int64 b / 2 * let q
     a q b * - let r
     if r 0 < r b >= || then q 1 + r b - else q r end
 end
@@ -67,12 +67,13 @@ func binary_value int64 int64 ptr@Instruction : int64 in
     if op OP_OR = then a b || return end
     if op '&' = then a b & return end
     if op '|' = then a b | return end
+    if op '^' = then a b ^ return end
     if op OP_SHL = op OP_SHR = || then
         ins integer_kind integer_bits let bits
         b bits 1 - & let b
         if op OP_SHL = then a b << return end
-        if bits 64 < then a 1 bits << 1 - & let a end
-        a b >> return
+        if ins integer_kind signed_integer? then a b >> return end
+        a uint64 b >> int64 return
     end
 
     op '/' = op '%' = || "unknown integer operation" assert_msg

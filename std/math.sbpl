@@ -422,7 +422,7 @@ func sqrt float64 : float64 in
         s 1 __MATHSBPL_SUBNORMAL_SHIFT__ << float64 * sqrt 1 __MATHSBPL_SUBNORMAL_SHIFT__ 2 / << float64 / return
     end
 
-    ; s = mantissa / 2^52 * 2^exponent with an even exponent
+    ; s = mantissa / 2^52 * 2^exponent, an odd exponent moves one factor of two into the mantissa
     var bits float64
     bits s !!
     bits ptr@int64 ?? let raw
@@ -431,7 +431,6 @@ func sqrt float64 : float64 in
 
     if exponent 1 & then
         mantissa 1 << let mantissa
-        exponent 1 - let exponent
     end
 
     ; Newton steps on m in [1, 4)
@@ -461,7 +460,7 @@ func sqrt float64 : float64 in
     if rest root > then root 1 + let root end
 
     ; root still has its leading one, which adds one to the exponent
-    bits ptr@int64 exponent 2 / __PRELUDESBPL_FLOAT64_EXPONENT_BIAS__ 1 - + __PRELUDESBPL_FLOAT64_MANTISSA_BITS__ << root + !!
+    bits ptr@int64 exponent 1 >> __PRELUDESBPL_FLOAT64_EXPONENT_BIAS__ 1 - + __PRELUDESBPL_FLOAT64_MANTISSA_BITS__ << root + !!
     bits ??
 end
 

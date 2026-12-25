@@ -350,6 +350,7 @@ func emit_arithmetic char : in
     elif op '-' = then "sub"
     elif op '*' = then "imul"
     elif op '&' = then "and"
+    elif op '^' = then "xor"
     else "or" end a b emit_pair
     1 drop_operands
 end
@@ -380,9 +381,8 @@ end
 func emit_shift char int64 : in
     let op kind
     2 operand 1 operand let a b
-    if op OP_SHL = then "shl" else "shr" end let name
+    if op OP_SHL = then "shl" elif kind signed_integer? then "sar" else "shr" end let name
     kind integer_bits let bits
-    if op OP_SHR = kind signed_small? && then a bits false emit_extension end
 
     if b OPERAND_INT operand_is? then
         a own_operand

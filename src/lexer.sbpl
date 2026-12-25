@@ -335,21 +335,28 @@ func lex_token ptr@Lexer ptr@Token : bool in
 
         if c '-' = then lexer advance end
 
-        while lexer current isdigit? do lexer advance end
+        if lexer current '0' = lexer Lexer.cursor ?? 1 + ?? 'x' = && then
+            lexer advance lexer advance
+            if lexer current hex_digit 0 < then lexer Lexer.pos "expected hexadecimal digit after 0x" lexer_error end
+            while lexer current hex_digit 0 >= do lexer advance end
 
-        if lexer current '.' = then
-            tok Token.kind TOK_FLOAT !!
-            lexer advance
-            if lexer current isdigit? ! then lexer Lexer.pos "expected digit after decimal point" lexer_error end
+        else
             while lexer current isdigit? do lexer advance end
-        end
 
-        if lexer current 'e' = lexer current 'E' = || then
-            tok Token.kind TOK_FLOAT !!
-            lexer advance
-            if lexer current '+' = lexer current '-' = || then lexer advance end
-            if lexer current isdigit? ! then lexer Lexer.pos "expected exponent digits" lexer_error end
-            while lexer current isdigit? do lexer advance end
+            if lexer current '.' = then
+                tok Token.kind TOK_FLOAT !!
+                lexer advance
+                if lexer current isdigit? ! then lexer Lexer.pos "expected digit after decimal point" lexer_error end
+                while lexer current isdigit? do lexer advance end
+            end
+
+            if lexer current 'e' = lexer current 'E' = || then
+                tok Token.kind TOK_FLOAT !!
+                lexer advance
+                if lexer current '+' = lexer current '-' = || then lexer advance end
+                if lexer current isdigit? ! then lexer Lexer.pos "expected exponent digits" lexer_error end
+                while lexer current isdigit? do lexer advance end
+            end
         end
 
     elif c word_start? then
@@ -357,7 +364,7 @@ func lex_token ptr@Lexer ptr@Token : bool in
 
         while lexer current word_char? do lexer advance end
 
-    elif ":+-*/%=!<>&|~[]" c strcontains? then
+    elif ":+-*/%=!<>&|^~[]" c strcontains? then
         tok Token.kind TOK_OP !!
         lexer advance
 

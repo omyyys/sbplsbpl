@@ -6,6 +6,10 @@
 '\0' 0 = print
 '🌍' int64 print
 -1 char int64 print
+0xfF print
+-0x10 print
+0xffffffffffffffff print
+0x1e print
 
 "é; \"\\\0\xFf" let text
 text ?? int64 print

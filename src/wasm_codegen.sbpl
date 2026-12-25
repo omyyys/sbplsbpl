@@ -331,15 +331,11 @@ func wasm_binary ptr@Instruction : in
     elif op '/' = then if unsigned then "i64.div_u" else "i64.div_s" end emit
     elif op '&' = then "i64.and" emit
     elif op '|' = then "i64.or" emit
+    elif op '^' = then "i64.xor" emit
     elif op OP_SHL = op OP_SHR = || then
         kind integer_bits let bits
-        if bits 64 < then
-            "i64.const " emit bits 1 - number " i64.and " emit
-            if op OP_SHR = kind signed_small? && then
-                "local.set $b i64.const " emit 1 bits << 1 - number " i64.and local.get $b " emit
-            end
-        end
-        if op OP_SHL = then "i64.shl" else "i64.shr_u" end emit
+        if bits 64 < then "i64.const " emit bits 1 - number " i64.and " emit end
+        if op OP_SHL = then "i64.shl" elif kind signed_integer? then "i64.shr_s" else "i64.shr_u" end emit
     else ins "codegen error" "unsupported WebAssembly operation: " identifier_error end
     "" line
     if op comparison? ! op OP_AND != && op OP_OR != && then kind wasm_extend end

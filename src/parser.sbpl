@@ -21,6 +21,11 @@ func signed_small? int64 : bool in
     dup TYPE_INT8 >= swap TYPE_INT32 <= &&
 end
 
+; Zero stands for int64
+func signed_integer? int64 : bool in
+    dup 0 = swap signed_small? ||
+end
+
 func fixed_type ptr@Token : int64 in
     let tok
     if tok "char" word_is? then TYPE_CHAR
@@ -309,9 +314,17 @@ func token_integer ptr@Token : int64 in
     p ?? '-' = let negative
     if negative then p 1 + let p end
 
+    10 let base
+    if p 1 + last < then
+        if p 1 + ?? 'x' = then
+            16 let base
+            p 2 + let p
+        end
+    end
+
     0 let value
     while p last < do
-        value 10 * p ?? int64 48 - + let value
+        value base * p ?? hex_digit + let value
         p 1 + let p
     end
     if negative then 0 value - else value end

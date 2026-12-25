@@ -3,8 +3,7 @@ include "prelude.sbpl"
 define __STRINGSBPL_DECIMAL_BASE__ 10
 define __STRINGSBPL_HEX_BASE__ 16
 
-; 0x0101010101010101
-define __STRINGSBPL_BYTE_ONES__ 72340172838076673
+define __STRINGSBPL_BYTE_ONES__ 0x0101010101010101
 
 ; ASCII only, prelude.sbpl has the basic character predicates
 func isalnum? char : bool in
@@ -29,7 +28,7 @@ end
 
 func iscntrl? char : bool in
     let c
-    c ' ' < c 127 char = ||
+    c ' ' < c 0x7f char = ||
 end
 
 func tolower char : char in

@@ -1,0 +1,5 @@
+func f int64 : in drop end
+
+func g : in end
+
+func f : in end

@@ -1,0 +1,2 @@
+5:6: error: duplicate function: f
+function_duplicate.sbpl:1:1: note: first defined here

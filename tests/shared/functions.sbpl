@@ -78,4 +78,3 @@ end
 func Aa : int64 in 1 end
 func BB : int64 in 2 end
 Aa print BB print
-func Aa : int64 in 3 end

@@ -643,6 +643,14 @@ func parse_signature ptr@Lexer ptr@Instruction int64 : in
 
     ins Instruction.word name Token.start ?? !!
     ins Instruction.length name Token.length ?? !!
+
+    ins find_function let previous
+    if previous then
+        name Token.pos "error" diagnostic "duplicate function: " eprints ins write_name "" eputs
+        functions previous + Function.declaration ?? Instruction.pos "note" diagnostic "first defined here" eputs
+        1 exit
+    end
+
     function_count dup ?? 1 + !!
     ins Instruction.value function_count ?? !!
     functions function_count ?? + let fn

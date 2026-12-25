@@ -3,136 +3,178 @@ include "prelude.sbpl"
 define __STRINGSBPL_DECIMAL_BASE__ 10
 define __STRINGSBPL_HEX_BASE__ 16
 
+; 0x0101010101010101
+define __STRINGSBPL_BYTE_ONES__ 72340172838076673
+
+; iterating in 8-byte chunks
 func memcpy ptr@any ptr@any int64 : in
     let count
     ptr@char let src
     ptr@char let dest
 
-    0 while dup count < do
-        let ind
-        dest ind src ind char?? char$$ 
-        ind 1 +
-    end drop
+    0 let i
+    while count i - sizeof(int64) >= do
+        dest i + ptr@int64 src i + ptr@int64 ?? !!
+        i sizeof(int64) + let i
+    end
+
+    while i count < do
+        dest i + src i + ?? !!
+        i 1 + let i
+    end
 end
 
 func memmove ptr@any ptr@any int64 : in
     let count
     ptr@char let src
     ptr@char let dest
-    0 let ind
-    
-    if dest src < dest src count + >= || then
-        while ind count < do
-            dest ind src ind char?? char$$
-            ind 1 + let ind
-        end
-    else
-        while count 0 != do
-            count 1 - let count
-            dest count src count char?? char$$
-        end
+
+    if count 0 <= dest src = || then return end
+    if dest src < dest src - count >= || then
+        dest src count memcpy
+        return
+    end
+
+    while count sizeof(int64) >= do
+        count sizeof(int64) - let count
+        dest count + ptr@int64 src count + ptr@int64 ?? !!
+    end
+
+    while count 0 > do
+        count 1 - let count
+        dest count + src count + ?? !!
     end
 end
 
 func memset ptr@any int64 int64 : in
-    let byte count 
+    let byte count
     ptr@char let dest
+    byte char let c
+    c int64 __STRINGSBPL_BYTE_ONES__ * let pattern
 
-    0 while dup count < do
-        let ind
-        dest ind byte char char$$
-        ind 1 +
-    end drop
+    0 let i
+    while count i - sizeof(int64) >= do
+        dest i + ptr@int64 pattern !!
+        i sizeof(int64) + let i
+    end
+
+    while i count < do
+        dest i + c !!
+        i 1 + let i
+    end
 end
 
 func memeq? ptr@any ptr@any int64 : bool in
     let count
-    ptr@char let m1
-    ptr@char let m2
+    ptr@char let b
+    ptr@char let a
+
+    0 let i
+    while count i - sizeof(int64) >= do
+        if a i + ptr@int64 ?? b i + ptr@int64 ?? != then false return end
+        i sizeof(int64) + let i
+    end
+
+    while i count < do
+        if a i + ?? b i + ?? != then false return end
+        i 1 + let i
+    end
 
     true
-    0 while dup count < do
-        let ind
-        m1 ind char?? 
-        m2 ind char??
-        
-        if != then 
-            drop false
-            count let ind
-        end
-
-        ind 1 +
-    end drop
 end
 
 func memchr ptr@any int64 int64 : ptr@any in
     let byte count
     ptr@char let buf
 
-    NULL
-    0 while dup count < do
-        let ind
-        if buf ind char?? byte = then
-            drop buf ind + ptr@any return
-        end
+    0 let i
+    while i count < do
+        if buf i + ?? byte = then buf i + ptr@any return end
+        i 1 + let i
+    end
 
-        ind 1 +
-    end drop 
+    NULL
 end
 
 func memrchr ptr@any int64 int64 : ptr@any in
     let byte count
     ptr@char let buf
 
-    NULL
-    0 while dup count < do
-        let ind
-        if buf ind char?? byte = then
-            drop buf ind + ptr@any
-        end
+    while count 0 > do
+        count 1 - let count
+        if buf count + ?? byte = then buf count + ptr@any return end
+    end
 
-        ind 1 +
-    end drop 
+    NULL
 end
 
 func strlen string : int64 in
     let str
+    str let p
 
-    0 while dup str swap char?? 0 != do
-        1 +
-    end
+    while p ?? do p 1 + let p end
+
+    p str -
 end
 
 func strcpy string string : in
     let dest src
-    dest src src strlen 1 + memcpy ; also copy null terminator
+
+    while true do
+        src ?? let c
+        dest c !!
+        if c '\0' = then return end
+
+        dest 1 + src 1 + let dest src
+    end
 end
 
 func streq? string string : bool in
-    let str1 str2
-    
-    if str1 strlen str2 strlen != then 
-        false
-    else
-        str1 str2 str1 strlen memeq?
+    let a b
+
+    while true do
+        a ?? let c
+        if c b ?? != then false return end
+        if c '\0' = then break end
+
+        a 1 + b 1 + let a b
     end
+
+    true
 end
 
 func strcat string string : in
     let dest src
-    dest dest strlen + let start_cat
-
-    start_cat src strcpy
+    dest dest strlen + src strcpy
 end
 
 func strchr string char : ptr@char in
-    int64 swap dup strlen reach swap
-    memchr ptr@char
+    let str target
+
+    while true do
+        str ?? let c
+        if c '\0' = then break end
+        if c target = then str return end
+
+        str 1 + let str
+    end
+
+    NULL ptr@char
 end
 
 func strrchr string char : ptr@char in
-    int64 swap dup strlen reach swap
-    memrchr ptr@char
+    let str target
+    NULL ptr@char let last
+
+    while true do
+        str ?? let c
+        if c '\0' = then break end
+        if c target = then str let last end
+
+        str 1 + let str
+    end
+
+    last
 end
 
 func strcontains? string char : bool in

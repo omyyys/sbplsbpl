@@ -29,12 +29,14 @@ client message size tcp_send_all size = assert
 client SHUT_WR sys_shutdown 0 = assert
 
 peer show_peer
+
 while true do
     connection buf 64 tcp_recv let n
     n 0 >= "tcp_recv" assert_msg
     if n 0 = then break end
     STDOUT buf n sys_write n = assert
 end
+
 connection sys_close drop
 client sys_close drop
 
@@ -50,6 +52,7 @@ sender message size server udp_sendto size = assert
 receiver buf 64 peer udp_recvfrom let n
 n 0 >= "udp_recvfrom" assert_msg
 receiver buf n peer udp_sendto n = assert
+
 sender buf 64 NULL udp_recvfrom let reply
 reply n = assert
 server show_peer

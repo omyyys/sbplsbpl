@@ -1,0 +1,52 @@
+include "assert.sbpl"
+
+"abca\0az" let text
+text strlen 4 = text "abca" streq? && assert
+text "abc" streq? ! text "abda" streq? ! && assert
+text 'a' strchr text = text 'a' strrchr text 3 + = && assert
+text '\0' strchr NULL = text '\0' strrchr NULL = && assert
+text 'z' strcontains? ! text 'z' strrchr NULL = && assert
+
+text 97 7 memchr text = text 97 7 memrchr text 5 + = && assert
+text 0 4 memchr NULL = text 0 5 memrchr text 4 + = && assert
+text 97 0 memchr NULL = text 97 0 memrchr NULL = && assert
+
+declare raw char 26
+raw 1 + let buf
+raw 255 26 memset
+buf text strcpy
+buf "abca" streq? buf 5 + ?? 255 = && assert
+buf "def" strcat
+buf "abcadef" streq? assert
+buf "" strcpy
+buf strlen 0 = assert
+
+"0123456789abcdefABCDEFGH" let data
+0 let n
+while n 24 <= do
+    raw 255 26 memset
+    buf data n memcpy
+    buf data n memeq? "unaligned copy" assert_msg
+    raw ?? 255 = buf n + ?? 255 = && "copy bounds" assert_msg
+
+    buf 384 n memset
+    raw ?? 255 = buf n + ?? 255 = && "fill bounds" assert_msg
+    0 let i
+    while i n < do
+        buf i + ?? 128 = "repeated low byte" assert_msg
+        i 1 + let i
+    end
+
+    n 1 + let n
+end
+
+buf data 24 memcpy
+buf 9 + 'x' !!
+buf data 9 memeq? buf data 10 memeq? ! && buf data 24 memeq? ! && assert
+
+buf data 24 memcpy
+buf 1 + buf 23 memmove
+buf "00123456789abcdefABCDEFG" 24 memeq? "move right" assert_msg
+buf buf 1 + 23 memmove
+buf buf 24 memmove
+buf "0123456789abcdefABCDEFGG" 24 memeq? "move left" assert_msg

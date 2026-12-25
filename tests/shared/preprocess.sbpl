@@ -9,8 +9,10 @@ func square NUMBER : NUMBER in
 end
 
 ANSWER print
+define VALID VALUE 1 +
 define VALUE 3
 ANSWER print
+VALID print
 
 define EMPTY
 define TEXT "VALUE\n"

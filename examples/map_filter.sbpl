@@ -1,0 +1,90 @@
+include "array.sbpl"
+
+functype Unary int64 : int64 end
+functype Predicate int64 : bool end
+
+func square int64 : int64 in
+    dup *
+end
+
+func even? int64 : bool in
+    2 % 0 =
+end
+
+func int_at ptr@Array int64 : int64 in
+    array& ptr@int64 ??
+end
+
+func push_int ptr@Array int64 : in
+    var value int64
+    value swap !!
+    value arraypush
+end
+
+func map ptr@Unary ptr@Array ptr@Array : in
+    let f src dest
+    src dest != "map: source and destination must differ" assert_msg
+    dest sizeof(int64) arrayinit
+
+    0 let i
+
+    while i src arraylen < do
+        dest src i int_at f () push_int
+
+        i 1 + let i
+    end
+end
+
+func filter ptr@Predicate ptr@Array ptr@Array : in
+    let f src dest
+    src dest != "filter: source and destination must differ" assert_msg
+    dest sizeof(int64) arrayinit
+
+    0 let i
+
+    while i src arraylen < do
+        src i int_at let x
+
+        if x f () then dest x push_int end
+
+        i 1 + let i
+    end
+end
+
+func print_ints ptr@Array : in
+    let xs
+    "[ " prints
+
+    0 let i
+
+    while i xs arraylen < do
+        xs i int_at printi64 " " prints
+
+        i 1 + let i
+    end
+
+    "]" puts
+end
+
+var xs Array
+var squares Array
+var evens Array
+
+xs sizeof(int64) arrayinit
+xs [ 1 2 3 4 5 ] arrayappend
+
+Unary.square xs squares map
+Predicate.even? squares evens filter
+
+"numbers: " prints
+xs print_ints
+
+"squares: " prints
+squares print_ints
+
+"even squares: " prints
+evens print_ints
+
+xs arrayfree
+squares arrayfree
+evens arrayfree

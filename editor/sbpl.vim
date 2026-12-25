@@ -19,7 +19,8 @@ syntax keyword SBPLTypeNames float64 char ptr string bool any
 syntax keyword SBPLTypeNames sizeof(int8) sizeof(int16) sizeof(int32) sizeof(int64)
 syntax keyword SBPLTypeNames sizeof(uint8) sizeof(uint16) sizeof(uint32) sizeof(uint64)
 syntax keyword SBPLTypeNames sizeof(float64) sizeof(ptr) sizeof(char)
-syntax match SBPLTypeNames #\<\%(\%(ptr@\)\+\|sizeof@\)[[:alpha:]_][[:alnum:]_&?!$()+/*-]*\>#
+syntax match SBPLTypeNames #\<\%(\%(ptr@\)\+\|sizeof@\)[[:alpha:]_][[:alnum:]_&?!$()+/*@-]*\>#
+syntax match SBPLTypeNames #[^[:space:]@]\@1<=@[[:alpha:]_][[:alnum:]_&?!$()+/*@-]*\>#
 
 syntax match SBPLCommentLine /;.*/
 

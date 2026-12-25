@@ -244,6 +244,57 @@ end
 
 Inside a loop, `break` leaves the innermost loop and `continue` starts its next iteration. Both must leave the stack as it was when the loop began.
 
+### Function pointers
+
+A function pointer lets you store a function or pass it to another function. Declare its signature at the top level with `functype`, using the same `inputs : outputs` form as `func` and ending with `end`.
+
+```sbpl
+functype Unary int64 : int64 end
+
+func square int64 : int64 in
+    dup *
+end
+
+func twice int64 ptr@Unary : int64 in
+    let x f
+    x f () f ()
+end
+
+3 Unary.square () print        ; 9
+3 Unary.square twice print     ; 81
+```
+
+`Unary.square` pushes the address of `square` as a `ptr@Unary`. `()` pops a function pointer from the top of the stack and calls it with the values below. Put a space before `()`, because parentheses are allowed in names and `f()` is read as a single name.
+
+Function pointers can be bound with `let`, stored in variables, arrays, and struct fields, and compared with `=` and `!=`. Load a stored pointer with `??` before calling it.
+
+```sbpl
+include "prelude.sbpl"
+
+functype Unary int64 : int64 end
+
+struct Shape in
+    size int64
+    area ptr@Unary
+end
+
+func square int64 : int64 in dup * end
+
+var shape Shape
+shape Shape.size 6 !!
+shape Shape.area Unary.square !!
+
+if shape Shape.area ?? NULL != then
+    shape Shape.size ?? shape Shape.area ?? () print   ; 36
+end
+```
+
+The type checker requires the function to match the signature when you take its address, and checks the arguments at each call. As in a direct call, a `ptr@any` input matches any pointer type. Outputs must match exactly. A `functype` can only be used through a pointer, and function pointers do not support arithmetic or access with `??` and `!!`.
+
+Casting through `ptr@any` bypasses these checks. If the pointer is null or its function takes or returns a different number of values, the interpreter reports `invalid function pointer` and WebAssembly traps. Native programs do not check the pointer, so calling a null one crashes.
+
+Function pointers do not capture bindings. Pass any extra data the function needs as an argument. They follow SBPL's own calling convention, so they cannot be used as Linux signal handlers. See [examples/map_filter.sbpl](examples/map_filter.sbpl) for `map` and `filter` over an array.
+
 ### Includes and definitions
 
 `include "file.sbpl"` inserts another source file during lexing, and repeated includes of the same resolved file are skipped. `define NAME replacement` creates a textual macro expanded by the lexer. Definitions can refer to other definitions.
